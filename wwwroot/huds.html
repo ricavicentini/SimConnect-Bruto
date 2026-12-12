@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>HUDs · SimConnect Bruto</title>
+    <link rel="stylesheet" href="/site.css">
+    <script src="/huds.js" defer></script>
+</head>
+<body>
+    <nav aria-label="Navegação principal">
+        <a href="/">Início</a>
+        <a href="/huds.html" aria-current="page">HUDs</a>
+        <a href="/controls.html">Controles</a>
+    </nav>
+    <main>
+        <h1>HUDs</h1>
+        <p id="status" role="status">Conectando…</p>
+        <div id="variables"></div>
+        <div class="trim-controls" id="trim-controls" hidden>
+            <button id="center-trim" type="button" disabled>Centralizar</button>
+            <span id="trim-status" role="status"></span>
+        </div>
+    </main>
+</body>
+</html>

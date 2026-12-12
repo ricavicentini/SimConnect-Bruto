@@ -1,79 +1,48 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json.Serialization;
+using System.Threading.Channels;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.Services.AddHostedService<SimConnectReader>();
+builder.Services.AddSingleton<SimConnectReader>();
+builder.Services.AddHostedService(services => services.GetRequiredService<SimConnectReader>());
 builder.Services.AddSingleton<Readings>();
+builder.Services.AddSingleton<FlightControls>();
+builder.Services.AddHostedService(services => services.GetRequiredService<FlightControls>());
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals);
 
 var app = builder.Build();
-app.MapGet("/", () => Results.Content("""
-    <!doctype html>
-    <html lang="pt-BR">
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>SimConnect bruto</title>
-    <style>
-        #status { overflow-wrap: anywhere; }
-        #status.error { color: #b00020; }
-        #variables {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
-            gap: 1rem;
-        }
-        .variable { border: 1px solid #ccc; border-radius: 0.5rem; padding: 1rem; }
-        .variable h2 { font-size: 1rem; margin: 0 0 0.25rem; }
-        .variable pre { margin-bottom: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-    </style>
-    <h1>SimConnect bruto</h1>
-    <p id="status" role="status">Conectando…</p>
-    <div id="variables"></div>
-    <script>
-    const statusLine = document.querySelector('#status');
-    const variables = document.querySelector('#variables');
+app.UseDefaultFiles();
+app.UseStaticFiles();
+app.MapGet("/api/controls", (FlightControls controls, Readings readings) =>
+    controls.Snapshot(readings.CurrentAircraft));
+app.MapGet("/api/control-profiles", FlightSimulatorProfiles.Load);
+app.MapGet("/samples", (Readings readings, SimConnectReader simConnect) =>
+    readings.Snapshot(simConnect.RudderTrimAvailable));
+app.MapPost("/rudder-trim/center", async (
+    HttpRequest request, SimConnectReader simConnect, CancellationToken cancellationToken) =>
+{
+    if (!request.HasJsonContentType())
+        return Results.Json(new { message = "Envie a solicitação como JSON." }, statusCode: 415);
 
-    function renderVariable(name, unit, samples) {
-        const group = document.createElement('div');
-        group.className = 'variable';
-        const heading = document.createElement('h2');
-        heading.textContent = name;
-        const unitLabel = document.createElement('small');
-        unitLabel.textContent = unit;
-        const history = document.createElement('pre');
-        history.textContent = samples.map(({ receivedAt, values }) =>
-            `${receivedAt}  ${values[name]}`).join('\n');
-        group.append(heading, unitLabel, history);
-        return group;
-    }
-
-    async function refresh() {
-        try {
-            const response = await fetch('/samples', { cache: 'no-store' });
-            if (!response.ok) throw new Error(response.status);
-            const { status, isError, units, samples } = await response.json();
-            statusLine.textContent = status;
-            statusLine.classList.toggle('error', isError);
-            variables.replaceChildren(...Object.entries(units).map(([name, unit]) =>
-                renderVariable(name, unit, samples)));
-        } catch {
-            statusLine.textContent = 'Sem conexão com o programa no PC. Tentando novamente…';
-            statusLine.classList.remove('error');
-            variables.replaceChildren();
-        } finally {
-            setTimeout(refresh, 1000);
-        }
-    }
-    refresh();
-    </script>
-    </html>
-    """, "text/html; charset=utf-8"));
-app.MapGet("/samples", (Readings readings) => readings.Snapshot());
+    var error = await simConnect.CenterRudderTrim(cancellationToken);
+    return error is null
+        ? Results.Ok(new { message = "Comando enviado. Confira o valor abaixo." })
+        : Results.Json(new { message = error }, statusCode: 503);
+});
 app.Run();
 
 sealed class Readings
 {
+    private volatile AircraftIdentity? currentAircraft;
+
+    public AircraftIdentity? CurrentAircraft
+    {
+        get => currentAircraft;
+        set => currentAircraft = value;
+    }
+
     internal static readonly (string Name, string Unit)[] Variables =
     [
         ("FLAPS HANDLE INDEX", "Number"),
@@ -109,13 +78,14 @@ sealed class Readings
         }
     }
 
-    public object Snapshot()
+    public object Snapshot(bool rudderTrimAvailable)
     {
         lock (gate)
             return new
             {
                 Status = status,
                 IsError = isError,
+                RudderTrimAvailable = rudderTrimAvailable,
                 Units = Variables.ToDictionary(variable => variable.Name, variable => variable.Unit),
                 Samples = samples.Reverse().ToArray()
             };
@@ -124,17 +94,54 @@ sealed class Readings
 
 sealed record Sample(DateTimeOffset ReceivedAt, Dictionary<string, double> Values);
 
+sealed record AircraftIdentity(string Title, string Category, string? Package, string? SimObject)
+{
+    public static AircraftIdentity FromPath(string title, string category, string path)
+    {
+        var segments = path.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries);
+        var simObjects = Array.FindIndex(segments, name => name.Equals("SimObjects", StringComparison.OrdinalIgnoreCase));
+        var package = simObjects > 0 ? segments[simObjects - 1] : null;
+        var simObject = simObjects >= 0 && simObjects + 2 < segments.Length ? segments[simObjects + 2] : null;
+        return new AircraftIdentity(title, category, package, simObject);
+    }
+}
+
 sealed class SimConnectReader(Readings readings) : BackgroundService
 {
     private const uint RequestId = 1;
     private const uint DefinitionId = 1;
+    private const uint AircraftRequestId = 2;
+    private const uint AircraftDefinitionId = 2;
+    private const uint AircraftPathRequestId = 3;
+    private const uint SimulationStateRequestId = 4;
     private const uint UserAircraft = 0;
     private const uint OncePerSecond = 4;
     private const uint Changed = 1;
     private const uint Float64 = 4;
+    private const uint String32 = 6;
+    private const uint String256 = 9;
+    private const uint RudderTrimEvent = 1;
+    private const uint HighestPriority = 1;
+    private const uint GroupIdIsPriority = 0x10;
     private const int HeaderSize = 12;
     private const int ExceptionSize = HeaderSize + 3 * sizeof(uint);
     private const int DataOffset = HeaderSize + 7 * sizeof(uint);
+    private const int SystemStateTextOffset = HeaderSize + 3 * sizeof(uint);
+    private const string TrimUnavailable = "SimConnect indisponível para centralizar o compensador.";
+    private volatile ChannelWriter<TaskCompletionSource<string?>>? trimCommands;
+
+    public bool RudderTrimAvailable => trimCommands is not null;
+
+    public async Task<string?> CenterRudderTrim(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var command = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = cancellationToken.Register(() => command.TrySetCanceled(cancellationToken));
+        if (trimCommands?.TryWrite(command) != true)
+            return "Comando indisponível. Verifique a conexão ou tente novamente.";
+
+        return await command.Task;
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -175,6 +182,7 @@ sealed class SimConnectReader(Readings readings) : BackgroundService
         int result = SimConnect_Open(out var handle, "SimConnect Bruto", IntPtr.Zero, 0, IntPtr.Zero, 0);
         Check(result, "Aguardando o Flight Simulator");
 
+        var commands = Channel.CreateBounded<TaskCompletionSource<string?>>(1);
         try
         {
             var sentCalls = new Dictionary<uint, string>();
@@ -188,10 +196,29 @@ sealed class SimConnectReader(Readings readings) : BackgroundService
             CheckAndTrack(SimConnect_RequestDataOnSimObject(handle, RequestId, DefinitionId, UserAircraft,
                 OncePerSecond, Changed, 0, 0, 0),
                 $"SimConnect_RequestDataOnSimObject(requestId={RequestId}, definitionId={DefinitionId})");
+            CheckAndTrack(SimConnect_MapClientEventToSimEvent(handle, RudderTrimEvent, "RUDDER_TRIM_SET"),
+                "SimConnect_MapClientEventToSimEvent(RUDDER_TRIM_SET)");
+            RequestAircraftIdentity();
+            trimCommands = commands.Writer;
             readings.SetStatus("Conectado. Aguardando a primeira amostra…");
 
+            uint lastTrimPacket = 0;
+            long nextAircraftPoll = 0;
+            var aircraftTitle = "";
+            var aircraftCategory = "";
+            var aircraftPath = "";
+            var inFlight = false;
             while (!stoppingToken.IsCancellationRequested)
             {
+                var now = Environment.TickCount64;
+                if (now >= nextAircraftPoll)
+                {
+                    SimConnect_RequestSystemState(handle, AircraftPathRequestId, "AircraftLoaded");
+                    SimConnect_RequestSystemState(handle, SimulationStateRequestId, "Sim");
+                    nextAircraftPoll = now + 2000;
+                }
+
+                var aircraftChanged = false;
                 while (SimConnect_GetNextDispatch(handle, out var message, out var length) == 0
                     && message != IntPtr.Zero && length >= HeaderSize)
                 {
@@ -202,22 +229,99 @@ sealed class SimConnectReader(Readings readings) : BackgroundService
                     if (kind == MessageKind.Exception && length >= ExceptionSize)
                         ReportException(message, sentCalls);
 
-                    if (kind == MessageKind.SimObjectData)
-                        ReadSample(message, length);
+                    if (kind == MessageKind.SystemState && length >= SystemStateTextOffset + 260)
+                    {
+                        var request = Marshal.ReadInt32(message, HeaderSize);
+                        if (request == AircraftPathRequestId)
+                            aircraftPath = ReadText(message, SystemStateTextOffset, 260);
+                        else if (request == SimulationStateRequestId)
+                            inFlight = Marshal.ReadInt32(message, HeaderSize + sizeof(uint)) == 1;
+                        aircraftChanged = true;
+                    }
+
+                    if (kind == MessageKind.SimObjectData && length >= DataOffset)
+                    {
+                        if (Marshal.ReadInt32(message, HeaderSize) == AircraftRequestId)
+                        {
+                            if (length < DataOffset + 256 + 32)
+                                continue;
+                            aircraftTitle = ReadText(message, DataOffset, 256);
+                            aircraftCategory = ReadText(message, DataOffset + 256, 32);
+                            aircraftChanged = true;
+                        }
+                        else
+                        {
+                            ReadSample(message, length);
+                        }
+                    }
+                }
+
+                if (aircraftChanged)
+                    readings.CurrentAircraft = inFlight && aircraftTitle.Length > 0
+                        ? AircraftIdentity.FromPath(aircraftTitle, aircraftCategory, aircraftPath)
+                        : null;
+
+                if (commands.Reader.TryRead(out var command) && !command.Task.IsCompleted)
+                {
+                    try
+                    {
+                        var sendResult = SimConnect_TransmitClientEvent(handle, UserAircraft, RudderTrimEvent,
+                            0, HighestPriority, GroupIdIsPriority);
+                        if (sendResult >= 0)
+                        {
+                            sentCalls.Remove(lastTrimPacket);
+                            lastTrimPacket = CheckAndTrack(sendResult, "RUDDER_TRIM_SET(0)");
+                            command.TrySetResult(null);
+                        }
+                        else
+                        {
+                            command.TrySetResult($"Falha ao enviar RUDDER_TRIM_SET(0) (HRESULT 0x{sendResult:X8}).");
+                        }
+                    }
+                    finally
+                    {
+                        command.TrySetResult(TrimUnavailable);
+                    }
                 }
 
                 await Task.Delay(100, stoppingToken);
             }
 
-            void CheckAndTrack(int result, string call)
+            uint CheckAndTrack(int result, string call)
             {
                 Check(result, $"Falha em {call}");
                 if (SimConnect_GetLastSentPacketID(handle, out var sendId) == 0 && sendId != 0)
+                {
                     sentCalls[sendId] = call;
+                    return sendId;
+                }
+                return 0;
+            }
+
+            void RequestAircraftIdentity()
+            {
+                try
+                {
+                    CheckAndTrack(SimConnect_AddToDataDefinition(handle, AircraftDefinitionId, "TITLE", null,
+                        String256, 0, uint.MaxValue), "SimConnect_AddToDataDefinition(TITLE)");
+                    CheckAndTrack(SimConnect_AddToDataDefinition(handle, AircraftDefinitionId, "AIRCRAFT OBJECT CLASS", null,
+                        String32, 0, uint.MaxValue), "SimConnect_AddToDataDefinition(AIRCRAFT OBJECT CLASS)");
+                    CheckAndTrack(SimConnect_RequestDataOnSimObject(handle, AircraftRequestId, AircraftDefinitionId,
+                        UserAircraft, OncePerSecond, Changed, 0, 0, 0), "SimConnect_RequestDataOnSimObject(aircraft)");
+                }
+                catch (InvalidOperationException error)
+                {
+                    ReportError(error.Message);
+                }
             }
         }
         finally
         {
+            readings.CurrentAircraft = null;
+            trimCommands = null;
+            commands.Writer.TryComplete();
+            while (commands.Reader.TryRead(out var command))
+                command.TrySetResult(TrimUnavailable);
             SimConnect_Close(handle);
         }
     }
@@ -286,7 +390,13 @@ sealed class SimConnectReader(Readings readings) : BackgroundService
         });
     }
 
-    private enum MessageKind { Exception = 1, Quit = 3, SimObjectData = 8 }
+    private static string ReadText(IntPtr message, int offset, int length)
+    {
+        var value = Marshal.PtrToStringAnsi(IntPtr.Add(message, offset), length);
+        return value.Split('\0', 2)[0].Trim();
+    }
+
+    private enum MessageKind { Exception = 1, Quit = 3, SimObjectData = 8, SystemState = 15 }
 
     [DllImport("SimConnect.dll", CharSet = CharSet.Ansi, ExactSpelling = true)]
     private static extern int SimConnect_Open(out IntPtr handle, string name, IntPtr window,
@@ -294,11 +404,21 @@ sealed class SimConnectReader(Readings readings) : BackgroundService
 
     [DllImport("SimConnect.dll", CharSet = CharSet.Ansi, ExactSpelling = true)]
     private static extern int SimConnect_AddToDataDefinition(IntPtr handle, uint definitionId,
-        string variable, string units, uint type, float epsilon, uint datumId);
+        string variable, string? units, uint type, float epsilon, uint datumId);
+
+    [DllImport("SimConnect.dll", CharSet = CharSet.Ansi, ExactSpelling = true)]
+    private static extern int SimConnect_RequestSystemState(IntPtr handle, uint requestId, string state);
 
     [DllImport("SimConnect.dll", ExactSpelling = true)]
     private static extern int SimConnect_RequestDataOnSimObject(IntPtr handle, uint requestId,
         uint definitionId, uint objectId, uint period, uint flags, uint origin, uint interval, uint limit);
+
+    [DllImport("SimConnect.dll", CharSet = CharSet.Ansi, ExactSpelling = true)]
+    private static extern int SimConnect_MapClientEventToSimEvent(IntPtr handle, uint eventId, string eventName);
+
+    [DllImport("SimConnect.dll", ExactSpelling = true)]
+    private static extern int SimConnect_TransmitClientEvent(IntPtr handle, uint objectId, uint eventId,
+        uint data, uint groupId, uint flags);
 
     [DllImport("SimConnect.dll", ExactSpelling = true)]
     private static extern int SimConnect_GetNextDispatch(IntPtr handle, out IntPtr message, out uint length);

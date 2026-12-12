@@ -11,7 +11,8 @@ Prova de conceito para observar as atualizações do SimConnect no navegador. De
 dotnet run
 ```
 
-3. Abra [http://localhost:5000](http://localhost:5000) e mova os flaps e os compensadores um de cada vez. Compare os valores exibidos com o cockpit. A porta efetiva também aparece no terminal.
+3. Abra [http://localhost:5000](http://localhost:5000) e entre em **HUDs** para acompanhar as variáveis e testar o botão **Centralizar** do compensador do leme. A porta efetiva também aparece no terminal.
+4. Entre em **Controles** para ver os botões dos dispositivos conectados ao PC. Pressione e solte um botão para identificar o número dele no histórico. Essa tela funciona com o simulador fechado.
 
 Se o SDK foi instalado em outra pasta, indique a DLL nativa de 64 bits antes de iniciar.
 

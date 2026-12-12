@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Controles · SimConnect Bruto</title>
+    <link rel="stylesheet" href="/site.css">
+    <script src="/controls.js" defer></script>
+</head>
+<body>
+    <nav aria-label="Navegação principal">
+        <a href="/">Início</a>
+        <a href="/huds.html">HUDs</a>
+        <a href="/controls.html" aria-current="page">Controles</a>
+    </nav>
+    <main>
+        <h1>Controles</h1>
+        <p id="controls-status" role="status">Procurando controles no PC…</p>
+        <div class="profile-picker">
+            <div class="aircraft-filter">
+                <label for="filter-aircraft">
+                    <input id="filter-aircraft" type="checkbox" checked disabled aria-describedby="aircraft-status">
+                    Filtrar pela aeronave em voo
+                </label>
+                <p id="aircraft-status" role="status">Aguardando a identificação da aeronave…</p>
+            </div>
+            <label for="control-profile">Perfil salvo do MSFS 2024</label>
+            <select id="control-profile" disabled aria-describedby="profile-status">
+                <option value="">Selecione um perfil</option>
+            </select>
+            <p id="profile-status" role="status">Procurando perfis no PC…</p>
+        </div>
+        <div id="devices"></div>
+        <section class="event-history">
+            <h2>Eventos recentes</h2>
+            <p id="empty-history">Pressione e solte um botão para identificar o número dele.</p>
+            <ol id="control-events"></ol>
+        </section>
+    </main>
+    <template id="device-template">
+        <section class="device">
+            <h2></h2>
+            <p class="pov"></p>
+            <ol class="button-grid" aria-label="Botões"></ol>
+        </section>
+    </template>
+</body>
+</html>
