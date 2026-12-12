@@ -15,6 +15,8 @@ let connectedDevices = [];
 let currentAircraft = null;
 let profiles = null;
 let profileOptions = null;
+let selectedProfileId = null;
+let savingProfile = false;
 
 function sameDevice(first, second) {
     return first.trim().toLowerCase() === second.trim().toLowerCase();
@@ -43,31 +45,53 @@ function renderProfileOptions() {
     if (profiles === null) return;
 
     const choices = profiles
-        .map((profile, index) => ({ profile, index }))
-        .filter(({ profile }) => connectedDevices.some(device => sameDevice(device.name, profile.device))
+        .filter(profile => connectedDevices.some(device => sameDevice(device.name, profile.device))
             && (!currentAircraft || !aircraftFilter.checked || matchesAircraft(profile, currentAircraft)));
-    const optionIds = choices.map(({ index }) => index).join(',');
-    if (optionIds === profileOptions) return;
-
-    const selected = profileSelect.value;
-    profileSelect.replaceChildren(new Option('Selecione um perfil', ''));
-    for (const { profile, index } of choices) {
-        profileSelect.add(new Option(`${profile.name} · ${profile.scope} · ${profile.device}`, index));
+    const optionIds = choices.map(profile => profile.id).join(',');
+    if (optionIds !== profileOptions) {
+        profileSelect.replaceChildren(new Option('Selecione um perfil', ''));
+        for (const profile of choices) {
+            profileSelect.add(new Option(`${profile.name} · ${profile.scope} · ${profile.device}`, profile.id));
+        }
+        profileOptions = optionIds;
+        profileStatus.textContent = choices.length > 0
+            ? 'A seleção é compartilhada com o HUD.'
+            : 'Nenhum perfil salvo encontrado para os controles e o filtro atuais.';
     }
-    if (choices.some(({ index }) => String(index) === selected)) profileSelect.value = selected;
-    profileOptions = optionIds;
-    profileSelect.disabled = choices.length === 0;
-    profileStatus.textContent = choices.length > 0
-        ? 'A seleção mostra as ações salvas no perfil escolhido.'
-        : 'Nenhum perfil salvo encontrado para os controles e o filtro atuais.';
+    if (!savingProfile) {
+        profileSelect.value = choices.some(profile => profile.id === selectedProfileId) ? selectedProfileId : '';
+    }
+    profileSelect.disabled = savingProfile || choices.length === 0;
 }
 
 function renderDevices() {
-    const profile = profileSelect.value === '' ? null : profiles[Number(profileSelect.value)];
+    const profile = profiles?.find(profile => profile.id === profileSelect.value);
     devices.replaceChildren(...connectedDevices.map(device => renderDevice(device, profile)));
 }
 
-profileSelect.addEventListener('change', renderDevices);
+profileSelect.addEventListener('change', async () => {
+    savingProfile = true;
+    profileSelect.disabled = true;
+    profileStatus.textContent = 'Salvando a seleção…';
+    try {
+        const response = await fetch('/api/control-profile', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ profileId: profileSelect.value || null })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message);
+        selectedProfileId = result.selectedProfileId;
+        profileStatus.textContent = 'A seleção é compartilhada com o HUD.';
+    } catch (error) {
+        profileStatus.textContent = error.message || 'Não foi possível salvar a seleção.';
+    } finally {
+        savingProfile = false;
+        previousSnapshot = undefined;
+        renderProfileOptions();
+        renderDevices();
+    }
+});
 aircraftFilter.addEventListener('change', () => {
     renderProfileOptions();
     renderDevices();
@@ -133,7 +157,7 @@ async function refreshControls() {
         const snapshot = await response.text();
         if (snapshot === previousSnapshot) return;
 
-        const { supported, devices: connected, events, aircraft } = JSON.parse(snapshot);
+        const { supported, devices: connected, events, aircraft, selectedProfileId: profileId } = JSON.parse(snapshot);
         if (!supported) {
             statusLine.textContent = 'A leitura de controles está disponível no PC com Windows.';
         } else if (connected.length === 0) {
@@ -144,6 +168,7 @@ async function refreshControls() {
                 : `${connected.length} controles conectados ao PC.`;
         }
         connectedDevices = connected;
+        if (!savingProfile) selectedProfileId = profileId;
         updateAircraft(aircraft);
         renderProfileOptions();
         renderDevices();
@@ -155,6 +180,7 @@ async function refreshControls() {
         statusLine.textContent = 'Sem conexão com o programa no PC. Tentando novamente…';
         updateAircraft(null);
         connectedDevices = [];
+        profileSelect.disabled = true;
         devices.replaceChildren();
     } finally {
         setTimeout(refreshControls, 150);

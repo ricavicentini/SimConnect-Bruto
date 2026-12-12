@@ -18,8 +18,17 @@
         <p id="status" role="status">Conectando…</p>
         <div id="variables"></div>
         <div class="trim-controls" id="trim-controls" hidden>
-            <button id="center-trim" type="button" disabled>Centralizar</button>
-            <span id="trim-status" role="status"></span>
+            <div class="trim-manual">
+                <button id="center-trim" type="button" disabled>Centralizar</button>
+                <span id="trim-status" role="status"></span>
+            </div>
+        </div>
+        <div id="rudder-release-controls" hidden>
+            <label class="rudder-release">
+                <input id="rudder-release" type="checkbox" disabled aria-describedby="rudder-release-status">
+                Centralizar o leme ao soltar os botões
+            </label>
+            <p id="rudder-release-status" role="status"></p>
         </div>
     </main>
 </body>

@@ -48,7 +48,11 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 }
 .variable h2 { font-size: 1rem; margin: 0 0 0.25rem; }
 .variable pre { margin-bottom: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.trim-controls:not([hidden]) { display: flex; align-items: baseline; gap: 0.5rem; margin-top: 0.5rem; }
+.trim-controls { margin-top: 0.5rem; }
+.trim-manual, .rudder-release { display: flex; align-items: baseline; gap: 0.5rem; }
+.rudder-release { margin-top: 0.5rem; }
+#rudder-release-status { color: var(--muted); margin: 0.25rem 0 0; font-size: 0.9rem; }
+#rudder-release-status:empty { display: none; }
 
 .device, .event-history { margin-top: 1rem; }
 .profile-picker label { display: block; font-weight: 650; margin-bottom: 0.25rem; }

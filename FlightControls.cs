@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Microsoft.Win32;
 
-sealed class FlightControls : BackgroundService
+sealed class FlightControls(RudderRelease rudderRelease, SimConnectReader simConnect) : BackgroundService
 {
     private const uint ReturnButtons = 0x80;
     private const uint ReturnPov = 0x40;
@@ -27,9 +27,31 @@ sealed class FlightControls : BackgroundService
             {
                 Supported = OperatingSystem.IsWindows(),
                 Aircraft = aircraft,
+                SelectedProfileId = rudderRelease.Current.Profile?.Id,
                 Devices = devices.Values.ToArray(),
                 Events = history.Reverse().ToArray()
             };
+    }
+
+    public RudderReleaseStatus RudderReleaseStatus(AircraftIdentity? aircraft)
+    {
+        var rule = rudderRelease.Current;
+        if (rule.Profile is null)
+            return new(false, false, false, "Selecione um perfil na página Controles.");
+        if (rule.Buttons == 0)
+            return new(false, false, false, "O perfil selecionado não tem botões de leme à esquerda ou à direita.");
+        if (!rule.Enabled)
+            return new(false, true, false, "");
+        if (!simConnect.CenterAvailable || !rule.CanRun(aircraft))
+            return new(true, true, false, "Aguardando um voo compatível com o perfil selecionado.");
+
+        lock (gate)
+        {
+            if (!devices.Values.Any(device => rule.ButtonsFor(device.Name, device.ButtonCount) != 0))
+                return new(true, true, false, "Aguardando o controle do perfil selecionado.");
+        }
+
+        return new(true, true, true, "Aguardando a soltura dos botões do leme.");
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -91,6 +113,10 @@ sealed class FlightControls : BackgroundService
         var current = previous with { Buttons = position.Buttons, Pov = pov };
         devices[id] = current;
         RecordChanges(previous, current);
+
+        var rule = rudderRelease.Current;
+        if (rule.Enabled && rule.ReleasedLastButton(current.Name, current.ButtonCount, previous.Buttons, current.Buttons))
+            simConnect.QueueRudderRelease(rule);
     }
 
     private void RecordChanges(Controller previous, Controller current)

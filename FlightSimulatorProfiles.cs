@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -21,7 +23,8 @@ static class FlightSimulatorProfiles
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                if (ReadProfile(file) is { } profile)
+                var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetRelativePath(directory, file))));
+                if (ReadProfile(file, id) is { } profile)
                     profiles.Add(profile);
             }
             catch (Exception error) when (error is XmlException or IOException or UnauthorizedAccessException)
@@ -36,7 +39,7 @@ static class FlightSimulatorProfiles
             .ToArray();
     }
 
-    private static ControlProfile? ReadProfile(string file)
+    private static ControlProfile? ReadProfile(string file, string id)
     {
         using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         using var reader = XmlReader.Create(stream, new XmlReaderSettings { ConformanceLevel = ConformanceLevel.Fragment });
@@ -89,10 +92,23 @@ static class FlightSimulatorProfiles
             }
         }
 
-        return new ControlProfile(name, deviceName, scope, aircraftPackage, aircraftCategory,
+        return new ControlProfile(id, name, deviceName, scope, aircraftPackage, aircraftCategory,
             assignments.ToDictionary(entry => entry.Key, entry => entry.Value.ToArray()));
     }
 }
 
-sealed record ControlProfile(string Name, string Device, string Scope, string? AircraftPackage,
-    string? AircraftCategory, Dictionary<int, string[]> Buttons);
+sealed record ControlProfile(string Id, string Name, string Device, string Scope, string? AircraftPackage,
+    string? AircraftCategory, Dictionary<int, string[]> Buttons)
+{
+    public bool MatchesAircraft(AircraftIdentity aircraft)
+    {
+        if (AircraftPackage is null)
+            return AircraftCategory is null || AircraftCategory.Equals(aircraft.Category, StringComparison.OrdinalIgnoreCase);
+
+        var package = AircraftId(AircraftPackage);
+        return package == AircraftId(aircraft.Package) || package == AircraftId(aircraft.SimObject);
+    }
+
+    private static string? AircraftId(string? name) => name is null ? null
+        : string.Concat(name.ToLowerInvariant().Replace("-aircraft-", "-").Where(char.IsAsciiLetterOrDigit));
+}
