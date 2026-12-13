@@ -51,7 +51,7 @@ sealed class FlightControls(RudderRelease rudderRelease, SimConnectReader simCon
                 return new(true, true, false, "Aguardando o controle do perfil selecionado.");
         }
 
-        return new(true, true, true, "Aguardando a soltura dos botões do leme.");
+        return new(true, true, true, "");
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

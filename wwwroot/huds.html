@@ -1,11 +1,12 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" class="hud-theme">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>HUDs · SimConnect Bruto</title>
     <link rel="stylesheet" href="/site.css">
-    <script src="/huds.js" defer></script>
+    <link rel="stylesheet" href="/hud.css">
+    <script src="/huds.js" type="module"></script>
 </head>
 <body>
     <nav aria-label="Navegação principal">
@@ -13,23 +14,61 @@
         <a href="/huds.html" aria-current="page">HUDs</a>
         <a href="/controls.html">Controles</a>
     </nav>
-    <main>
-        <h1>HUDs</h1>
-        <p id="status" role="status">Conectando…</p>
-        <div id="variables"></div>
-        <div class="trim-controls" id="trim-controls" hidden>
-            <div class="trim-manual">
-                <button id="center-trim" type="button" disabled>Centralizar</button>
-                <span id="trim-status" role="status"></span>
+    <main class="flight-hud">
+        <header class="hud-header">
+            <div>
+                <h1>HUD de voo</h1>
+                <p id="aircraft-name" hidden></p>
             </div>
+            <p id="status" role="status" data-state="waiting">Conectando…</p>
+        </header>
+
+        <div class="hud-grid">
+            <section class="hud-panel" aria-labelledby="rudder-heading">
+                <header class="panel-heading">
+                    <h2 id="rudder-heading">Rudder trim</h2>
+                    <button type="button" data-center-trim="rudder" aria-label="Zerar rudder trim" aria-describedby="trim-status" disabled>Zerar</button>
+                </header>
+                <trim-indicator id="rudder-indicator" view="rudder"></trim-indicator>
+                <p id="trim-status" class="hud-note" role="status"></p>
+                <div class="rudder-controls">
+                    <label>
+                        <input id="rudder-release" type="checkbox" disabled aria-describedby="rudder-release-status">
+                        Centralizar o leme ao soltar os botões
+                    </label>
+                    <p id="rudder-release-status" class="hud-note" role="status"></p>
+                </div>
+            </section>
+
+            <section class="hud-panel" aria-labelledby="aileron-heading">
+                <header class="panel-heading">
+                    <h2 id="aileron-heading">Aileron trim</h2>
+                    <button type="button" data-center-trim="aileron" aria-label="Zerar aileron trim" aria-describedby="aileron-trim-status" disabled>Zerar</button>
+                </header>
+                <trim-indicator id="aileron-indicator" view="aileron"></trim-indicator>
+                <p id="aileron-trim-status" class="hud-note" role="status"></p>
+            </section>
+
+            <section class="hud-panel" aria-labelledby="elevator-heading">
+                <header class="panel-heading">
+                    <h2 id="elevator-heading">Elevator trim</h2>
+                    <button type="button" data-center-trim="elevator" aria-label="Zerar elevator trim" aria-describedby="elevator-trim-status" disabled>Zerar</button>
+                </header>
+                <trim-indicator id="elevator-indicator" view="elevator"></trim-indicator>
+                <p id="elevator-trim-status" class="hud-note" role="status"></p>
+            </section>
+
+            <section class="hud-panel flap-panel" aria-labelledby="flaps-heading">
+                <header class="panel-heading"><h2 id="flaps-heading">Flaps</h2></header>
+                <output id="flaps-angle" aria-labelledby="flaps-heading">—</output>
+            </section>
+
+            <section class="hud-panel gear-panel" aria-labelledby="gear-heading">
+                <header class="panel-heading"><h2 id="gear-heading">Trem de pouso</h2></header>
+                <gear-indicator id="landing-gear"></gear-indicator>
+            </section>
         </div>
-        <div id="rudder-release-controls" hidden>
-            <label class="rudder-release">
-                <input id="rudder-release" type="checkbox" disabled aria-describedby="rudder-release-status">
-                Centralizar o leme ao soltar os botões
-            </label>
-            <p id="rudder-release-status" role="status"></p>
-        </div>
+
     </main>
 </body>
 </html>

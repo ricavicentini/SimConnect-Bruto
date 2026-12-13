@@ -32,6 +32,8 @@ app.MapPost("/api/control-profile", (SelectControlProfile selection, RudderRelea
 });
 app.MapGet("/samples", (Readings readings, SimConnectReader simConnect, FlightControls controls) =>
     readings.Snapshot(simConnect.CenterAvailable, controls.RudderReleaseStatus(readings.CurrentAircraft)));
+app.MapGet("/api/hud", (Readings readings, SimConnectReader simConnect, FlightControls controls) =>
+    readings.HudSnapshot(simConnect.CenterAvailable, controls.RudderReleaseStatus(readings.CurrentAircraft)));
 app.MapPost("/rudder/auto-center", (SetRudderRelease setting, RudderRelease rudderRelease,
     Readings readings, FlightControls controls) =>
 {
@@ -40,15 +42,24 @@ app.MapPost("/rudder/auto-center", (SetRudderRelease setting, RudderRelease rudd
 
     return Results.Ok(controls.RudderReleaseStatus(readings.CurrentAircraft));
 });
-app.MapPost("/rudder-trim/center", async (
-    HttpRequest request, SimConnectReader simConnect, CancellationToken cancellationToken) =>
+app.MapPost("/{trim}-trim/center", async (
+    string trim, HttpRequest request, SimConnectReader simConnect, CancellationToken cancellationToken) =>
 {
+    CenterEvent? command = trim switch
+    {
+        "rudder" => CenterEvent.RudderTrim,
+        "aileron" => CenterEvent.AileronTrim,
+        "elevator" => CenterEvent.ElevatorTrim,
+        _ => null
+    };
+    if (command is null)
+        return Results.NotFound();
     if (!request.HasJsonContentType())
         return Results.Json(new { message = "Envie a solicitação como JSON." }, statusCode: 415);
 
-    var error = await simConnect.CenterRudderTrim(cancellationToken);
+    var error = await simConnect.CenterTrim(command.Value, cancellationToken);
     return error is null
-        ? Results.Ok(new { message = "Comando enviado. Confira o valor abaixo." })
+        ? Results.Ok(new { message = "Comando enviado." })
         : Results.Json(new { message = error }, statusCode: 503);
 });
 app.Run();
@@ -73,13 +84,34 @@ sealed class Readings
         ("ELEVATOR TRIM POSITION", "Radians"),
         ("RUDDER POSITION", "Position"),
         ("RUDDER TRIM", "Radians"),
-        ("AILERON TRIM PCT", "Percent Over 100")
+        ("AILERON TRIM PCT", "Percent Over 100"),
+        ("RUDDER TRIM PCT", "Number"),
+        ("ELEVATOR TRIM PCT EX2", "Percent Over 100"),
+        ("GEAR LEFT POSITION", "Percent Over 100"),
+        ("GEAR CENTER POSITION", "Percent Over 100"),
+        ("GEAR RIGHT POSITION", "Percent Over 100")
     ];
+
+    internal static readonly (string Name, string Unit)[] HudVariables =
+        Variables.Where(variable => variable.Name is "RUDDER TRIM PCT" or "AILERON TRIM PCT"
+            or "ELEVATOR TRIM PCT EX2" or "TRAILING EDGE FLAPS LEFT ANGLE"
+            or "GEAR LEFT POSITION" or "GEAR CENTER POSITION" or "GEAR RIGHT POSITION").ToArray();
 
     private readonly Queue<Sample> samples = new();
     private readonly object gate = new();
     private string status = "Procurando o simulador…";
     private bool isError;
+    private Sample? latest;
+
+    public void BeginSession()
+    {
+        lock (gate)
+        {
+            latest = null;
+            status = "Conectado. Aguardando a primeira amostra…";
+            isError = false;
+        }
+    }
 
     public void SetStatus(string value, bool isError = false)
     {
@@ -96,10 +128,17 @@ sealed class Readings
         {
             status = "Recebendo dados do SimConnect";
             isError = false;
+            latest ??= sample;
             if (samples.Count == 30)
                 samples.Dequeue();
             samples.Enqueue(sample);
         }
+    }
+
+    public void AddHud(Sample sample)
+    {
+        lock (gate)
+            latest = sample;
     }
 
     public object Snapshot(bool rudderTrimAvailable, RudderReleaseStatus rudderRelease)
@@ -115,9 +154,36 @@ sealed class Readings
                 Samples = samples.Reverse().ToArray()
             };
     }
+
+    public object HudSnapshot(bool rudderTrimAvailable, RudderReleaseStatus rudderRelease)
+    {
+        lock (gate)
+        {
+            var values = rudderTrimAvailable ? latest?.Values : null;
+            return new
+            {
+                Status = status,
+                IsError = isError,
+                Aircraft = CurrentAircraft?.Title,
+                HasData = values is not null,
+                RudderTrimAvailable = rudderTrimAvailable,
+                RudderRelease = rudderRelease,
+                RudderTrim = Value("RUDDER TRIM PCT"),
+                AileronTrim = Value("AILERON TRIM PCT"),
+                ElevatorTrim = Value("ELEVATOR TRIM PCT EX2"),
+                FlapDegrees = Value("TRAILING EDGE FLAPS LEFT ANGLE") * (180 / Math.PI),
+                Gear = new[] { Value("GEAR LEFT POSITION"), Value("GEAR CENTER POSITION"), Value("GEAR RIGHT POSITION") }
+            };
+
+            double? Value(string name) =>
+                values is not null && values.TryGetValue(name, out var value) && double.IsFinite(value) ? value : null;
+        }
+    }
 }
 
 sealed record Sample(DateTimeOffset ReceivedAt, Dictionary<string, double> Values);
+
+enum CenterEvent : uint { RudderTrim = 1, Rudder = 2, AileronTrim = 3, ElevatorTrim = 4 }
 
 sealed record AircraftIdentity(string Title, string Category, string? Package, string? SimObject)
 {
@@ -139,31 +205,39 @@ sealed class SimConnectReader(Readings readings, RudderRelease rudderRelease, IL
     private const uint AircraftDefinitionId = 2;
     private const uint AircraftPathRequestId = 3;
     private const uint SimulationStateRequestId = 4;
+    private const uint HudRequestId = 5;
+    private const uint HudDefinitionId = 3;
     private const uint UserAircraft = 0;
     private const uint OncePerSecond = 4;
+    private const uint SimFrame = 3;
     private const uint Changed = 1;
     private const uint Float64 = 4;
     private const uint String32 = 6;
     private const uint String256 = 9;
-    private const uint RudderTrimEvent = 1;
-    private const uint RudderCenterEvent = 2;
     private const uint HighestPriority = 1;
     private const uint GroupIdIsPriority = 0x10;
     private const int HeaderSize = 12;
     private const int ExceptionSize = HeaderSize + 3 * sizeof(uint);
     private const int DataOffset = HeaderSize + 7 * sizeof(uint);
     private const int SystemStateTextOffset = HeaderSize + 3 * sizeof(uint);
-    private const string TrimUnavailable = "SimConnect indisponível para centralizar o compensador.";
+    private const string TrimUnavailable = "SimConnect indisponível para zerar o trim.";
+    private static readonly Dictionary<CenterEvent, string> CenterEvents = new()
+    {
+        [CenterEvent.RudderTrim] = "RUDDER_TRIM_SET",
+        [CenterEvent.Rudder] = "RUDDER_CENTER",
+        [CenterEvent.AileronTrim] = "AILERON_TRIM_SET",
+        [CenterEvent.ElevatorTrim] = "ELEVATOR_TRIM_SET"
+    };
     private volatile ChannelWriter<CenterCommand>? centerCommands;
 
     public bool CenterAvailable => centerCommands is not null;
 
-    public async Task<string?> CenterRudderTrim(CancellationToken cancellationToken)
+    public async Task<string?> CenterTrim(CenterEvent centerEvent, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var command = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var registration = cancellationToken.Register(() => command.TrySetCanceled(cancellationToken));
-        if (centerCommands?.TryWrite(new CenterCommand(command)) != true)
+        if (centerCommands?.TryWrite(new CenterCommand(centerEvent, command)) != true)
             return "Comando indisponível. Verifique a conexão ou tente novamente.";
 
         return await command.Task;
@@ -173,7 +247,7 @@ sealed class SimConnectReader(Readings readings, RudderRelease rudderRelease, IL
     {
         var aircraft = readings.CurrentAircraft;
         if (rule.CanRun(aircraft))
-            centerCommands?.TryWrite(new CenterCommand(null, rule, aircraft));
+            centerCommands?.TryWrite(new CenterCommand(CenterEvent.Rudder, null, rule, aircraft));
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -219,23 +293,14 @@ sealed class SimConnectReader(Readings readings, RudderRelease rudderRelease, IL
         try
         {
             var sentCalls = new Dictionary<uint, string>();
-            foreach (var variable in Readings.Variables)
-            {
-                var call = $"SimConnect_AddToDataDefinition(\"{variable.Name}\", \"{variable.Unit}\")";
-                CheckAndTrack(SimConnect_AddToDataDefinition(handle, DefinitionId, variable.Name, variable.Unit,
-                    Float64, 0, uint.MaxValue), call);
-            }
-
-            CheckAndTrack(SimConnect_RequestDataOnSimObject(handle, RequestId, DefinitionId, UserAircraft,
-                OncePerSecond, Changed, 0, 0, 0),
-                $"SimConnect_RequestDataOnSimObject(requestId={RequestId}, definitionId={DefinitionId})");
-            CheckAndTrack(SimConnect_MapClientEventToSimEvent(handle, RudderTrimEvent, "RUDDER_TRIM_SET"),
-                "SimConnect_MapClientEventToSimEvent(RUDDER_TRIM_SET)");
-            CheckAndTrack(SimConnect_MapClientEventToSimEvent(handle, RudderCenterEvent, "RUDDER_CENTER"),
-                "SimConnect_MapClientEventToSimEvent(RUDDER_CENTER)");
+            RequestSamples(Readings.Variables, RequestId, DefinitionId, OncePerSecond, 0);
+            RequestSamples(Readings.HudVariables, HudRequestId, HudDefinitionId, SimFrame, 2);
+            foreach (var (centerEvent, name) in CenterEvents)
+                CheckAndTrack(SimConnect_MapClientEventToSimEvent(handle, (uint)centerEvent, name),
+                    $"SimConnect_MapClientEventToSimEvent({name})");
             RequestAircraftIdentity();
+            readings.BeginSession();
             centerCommands = commands.Writer;
-            readings.SetStatus("Conectado. Aguardando a primeira amostra…");
 
             uint lastCenterPacket = 0;
             long nextAircraftPoll = 0;
@@ -276,7 +341,8 @@ sealed class SimConnectReader(Readings readings, RudderRelease rudderRelease, IL
 
                     if (kind == MessageKind.SimObjectData && length >= DataOffset)
                     {
-                        if (Marshal.ReadInt32(message, HeaderSize) == AircraftRequestId)
+                        var request = Marshal.ReadInt32(message, HeaderSize);
+                        if (request == AircraftRequestId)
                         {
                             if (length < DataOffset + 256 + 32)
                                 continue;
@@ -284,9 +350,13 @@ sealed class SimConnectReader(Readings readings, RudderRelease rudderRelease, IL
                             aircraftCategory = ReadText(message, DataOffset + 256, 32);
                             aircraftChanged = true;
                         }
-                        else
+                        else if (request == RequestId && ReadSample(message, length, Readings.Variables) is { } sample)
                         {
-                            ReadSample(message, length);
+                            readings.Add(sample);
+                        }
+                        else if (request == HudRequestId && ReadSample(message, length, Readings.HudVariables) is { } hud)
+                        {
+                            readings.AddHud(hud);
                         }
                     }
                 }
@@ -302,9 +372,8 @@ sealed class SimConnectReader(Readings readings, RudderRelease rudderRelease, IL
                 {
                     try
                     {
-                        var eventId = command.Rule is null ? RudderTrimEvent : RudderCenterEvent;
-                        var eventName = command.Rule is null ? "RUDDER_TRIM_SET(0)" : "RUDDER_CENTER";
-                        var sendResult = SimConnect_TransmitClientEvent(handle, UserAircraft, eventId,
+                        var eventName = CenterEvents[command.Event];
+                        var sendResult = SimConnect_TransmitClientEvent(handle, UserAircraft, (uint)command.Event,
                             0, HighestPriority, GroupIdIsPriority);
                         if (sendResult >= 0)
                         {
@@ -341,6 +410,17 @@ sealed class SimConnectReader(Readings readings, RudderRelease rudderRelease, IL
                     return sendId;
                 }
                 return 0;
+            }
+
+            void RequestSamples((string Name, string Unit)[] variables, uint request, uint definition, uint period, uint interval)
+            {
+                foreach (var (name, unit) in variables)
+                    CheckAndTrack(SimConnect_AddToDataDefinition(handle, definition, name, unit, Float64, 0, uint.MaxValue),
+                        $"SimConnect_AddToDataDefinition(\"{name}\", \"{unit}\")");
+
+                CheckAndTrack(SimConnect_RequestDataOnSimObject(handle, request, definition, UserAircraft,
+                    period, Changed, 0, interval, 0),
+                    $"SimConnect_RequestDataOnSimObject(requestId={request}, definitionId={definition})");
             }
 
             void RequestAircraftIdentity()
@@ -392,21 +472,20 @@ sealed class SimConnectReader(Readings readings, RudderRelease rudderRelease, IL
         readings.SetStatus(detail, isError: true);
     }
 
-    private void ReadSample(IntPtr message, uint length)
+    private static Sample? ReadSample(IntPtr message, uint length, (string Name, string Unit)[] variables)
     {
-        int count = Readings.Variables.Length;
+        int count = variables.Length;
         if (length < DataOffset + count * sizeof(double)
-            || Marshal.ReadInt32(message, HeaderSize) != RequestId
             || Marshal.ReadInt32(message, DataOffset - sizeof(uint)) != count)
-            return;
+            return null;
 
         var values = new double[count];
         Marshal.Copy(IntPtr.Add(message, DataOffset), values, 0, count);
         var namedValues = new Dictionary<string, double>(count);
         for (int index = 0; index < count; index++)
-            namedValues.Add(Readings.Variables[index].Name, values[index]);
+            namedValues.Add(variables[index].Name, values[index]);
 
-        readings.Add(new Sample(DateTimeOffset.UtcNow, namedValues));
+        return new Sample(DateTimeOffset.UtcNow, namedValues);
     }
 
     private static void Check(int result, string message)
@@ -443,7 +522,7 @@ sealed class SimConnectReader(Readings readings, RudderRelease rudderRelease, IL
 
     private enum MessageKind { Exception = 1, Quit = 3, SimObjectData = 8, SystemState = 15 }
 
-    private sealed record CenterCommand(TaskCompletionSource<string?>? Completion, ReleaseRule? Rule = null,
+    private sealed record CenterCommand(CenterEvent Event, TaskCompletionSource<string?>? Completion, ReleaseRule? Rule = null,
         AircraftIdentity? Aircraft = null);
 
     [DllImport("SimConnect.dll", CharSet = CharSet.Ansi, ExactSpelling = true)]

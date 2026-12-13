@@ -1,14 +1,19 @@
+import './hud-components.js';
+
 const statusLine = document.querySelector('#status');
-const variables = document.querySelector('#variables');
-const trimControls = document.querySelector('#trim-controls');
-const centerTrim = document.querySelector('#center-trim');
-const trimStatus = document.querySelector('#trim-status');
-const autoCenterControls = document.querySelector('#rudder-release-controls');
+const aircraftName = document.querySelector('#aircraft-name');
+const rudderIndicator = document.querySelector('#rudder-indicator');
+const aileronIndicator = document.querySelector('#aileron-indicator');
+const elevatorIndicator = document.querySelector('#elevator-indicator');
+const flapAngle = document.querySelector('#flaps-angle');
+const flapPanel = flapAngle.closest('.flap-panel');
+const landingGear = document.querySelector('#landing-gear');
+const centerButtons = document.querySelectorAll('[data-center-trim]');
 const autoCenter = document.querySelector('#rudder-release');
 const autoCenterStatus = document.querySelector('#rudder-release-status');
-const histories = new Map();
+const degrees = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
 let canCenter = false;
-let sending = false;
+const pendingCenters = new Set();
 let savingAutoCenter = false;
 let autoCenterState = null;
 
@@ -42,72 +47,71 @@ autoCenter.addEventListener('change', async () => {
     }
 });
 
-centerTrim.addEventListener('click', async () => {
-    sending = true;
-    centerTrim.disabled = true;
-    trimStatus.textContent = 'Enviando…';
-    try {
-        const response = await fetch('/rudder-trim/center', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: '{}'
-        });
-        const { message } = await response.json();
-        trimStatus.textContent = message;
-    } catch {
-        trimStatus.textContent = 'Não foi possível obter a resposta do programa.';
-    } finally {
-        sending = false;
-        centerTrim.disabled = !canCenter;
-    }
-});
+for (const button of centerButtons) {
+    const status = document.getElementById(button.getAttribute('aria-describedby'));
+    button.addEventListener('click', async () => {
+        pendingCenters.add(button);
+        button.disabled = true;
+        status.textContent = 'Enviando…';
+        try {
+            const response = await fetch(`/${button.dataset.centerTrim}-trim/center`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: '{}'
+            });
+            const { message } = await response.json();
+            status.textContent = message;
+        } catch {
+            status.textContent = 'Não foi possível obter a resposta do programa.';
+        } finally {
+            pendingCenters.delete(button);
+            button.disabled = !canCenter;
+        }
+    });
+}
 
-function createVariable(name, unit) {
-    const group = document.createElement('div');
-    group.className = 'variable';
-    const heading = document.createElement('h2');
-    heading.textContent = name;
-    const unitLabel = document.createElement('small');
-    unitLabel.textContent = unit;
-    const history = document.createElement('pre');
-    group.append(heading, unitLabel);
-    if (name === 'RUDDER TRIM') {
-        trimControls.hidden = false;
-        group.append(trimControls);
-    }
-    if (name === 'RUDDER POSITION') {
-        autoCenterControls.hidden = false;
-        group.append(autoCenterControls);
-    }
-    group.append(history);
-    histories.set(name, history);
-    variables.append(group);
+function renderInstruments(hud) {
+    rudderIndicator.value = hud?.rudderTrim;
+    aileronIndicator.value = hud?.aileronTrim;
+    elevatorIndicator.value = hud?.elevatorTrim;
+    landingGear.value = hud?.gear;
+    const flapDegrees = hud?.flapDegrees;
+    const roundedFlaps = Math.round(flapDegrees * 10) / 10;
+    const flapDisplay = Number.isFinite(flapDegrees) ? `${degrees.format(roundedFlaps || 0)}°` : '—';
+    if (flapAngle.textContent !== flapDisplay) flapAngle.textContent = flapDisplay;
+    flapPanel.dataset.range = flapDegrees >= 30 ? 'red'
+        : flapDegrees >= 20 ? 'orange'
+        : flapDegrees > 0 ? 'green'
+        : 'neutral';
+}
+
+function showStatus(message, state) {
+    if (statusLine.textContent !== message) statusLine.textContent = message;
+    statusLine.dataset.state = state;
 }
 
 async function refresh() {
     try {
-        const response = await fetch('/samples', { cache: 'no-store' });
+        const response = await fetch('/api/hud', { cache: 'no-store' });
         if (!response.ok) throw new Error(response.status);
-        const { status, isError, units, samples, rudderTrimAvailable, rudderRelease } = await response.json();
-        statusLine.textContent = status;
-        statusLine.classList.toggle('error', isError);
-        for (const [name, unit] of Object.entries(units)) {
-            if (!histories.has(name)) createVariable(name, unit);
-            histories.get(name).textContent = samples.map(({ receivedAt, values }) =>
-                `${receivedAt}  ${values[name]}`).join('\n');
-        }
-        canCenter = rudderTrimAvailable;
-        if (!savingAutoCenter) autoCenterState = rudderRelease;
+        const hud = await response.json();
+        showStatus(hud.isError || !hud.hasData ? hud.status : 'SimConnect conectado',
+            hud.isError ? 'error' : hud.hasData ? 'online' : 'waiting');
+        aircraftName.hidden = !hud.aircraft;
+        aircraftName.textContent = hud.aircraft ?? '';
+        renderInstruments(hud);
+        canCenter = hud.rudderTrimAvailable;
+        if (!savingAutoCenter) autoCenterState = hud.rudderRelease;
     } catch {
-        statusLine.textContent = 'Sem conexão com o programa no PC. Tentando novamente…';
-        statusLine.classList.remove('error');
-        for (const history of histories.values()) history.textContent = '';
+        showStatus('Sem conexão com o programa no PC.', 'error');
+        aircraftName.hidden = true;
+        renderInstruments(null);
         canCenter = false;
         if (!savingAutoCenter) autoCenterState = null;
     } finally {
-        centerTrim.disabled = sending || !canCenter;
+        for (const button of centerButtons) button.disabled = pendingCenters.has(button) || !canCenter;
         renderAutoCenter();
-        setTimeout(refresh, 1000);
+        setTimeout(refresh, 125);
     }
 }
 refresh();
