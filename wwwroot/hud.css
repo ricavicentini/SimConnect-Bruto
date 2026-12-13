@@ -59,7 +59,7 @@
     min-height: 1.9rem;
     margin-bottom: 0.35rem;
 }
-.panel-heading h2 { margin: 0; font-size: 0.92rem; font-weight: 650; }
+.panel-heading h2 { margin: 0; font-size: 0.92rem; font-weight: 650; overflow-wrap: anywhere; }
 
 [data-center-trim] {
     border: 1px solid #405167;
@@ -149,18 +149,40 @@ gear-indicator canvas { max-width: 38rem; }
     font-size: 0.8rem;
 }
 .rudder-controls label { display: flex; align-items: baseline; gap: 0.45rem; }
-.rudder-controls input { margin: 0; accent-color: var(--accent); }
+.rudder-controls input { flex-shrink: 0; margin: 0; accent-color: var(--accent); }
 .hud-note { margin: 0; color: var(--muted); font-size: 0.78rem; }
 .hud-note:empty { display: none; }
 
-@media (max-width: 780px) {
-    .hud-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 52rem), (orientation: landscape) and (max-height: 30rem) {
+    .hud-theme body { padding: 0.25rem clamp(0.35rem, 1.5vw, 1rem) 0.5rem; }
+    .hud-theme nav a { padding: 0.3rem 0.65rem; }
+    .hud-header { gap: 0.25rem 0.75rem; margin: 0.5rem 0; }
+    .hud-header h1 { font-size: 1.35rem; }
+    #aircraft-name { margin-top: 0.15rem; }
+    .hud-grid { gap: clamp(0.25rem, 1vw, 0.65rem); }
+    .hud-panel { padding: clamp(0.3rem, 1vw, 0.65rem); }
+    .panel-heading { flex-wrap: wrap; gap: 0.15rem 0.4rem; min-height: 0; margin-bottom: 0.15rem; }
+    .panel-heading h2 { font-size: 0.85rem; }
+    [data-center-trim] { min-height: 1.5rem; padding-inline: 0.35rem; }
+    .instrument-scale { margin-inline: 0.45rem; margin-top: 0; }
+    .rudder-controls { padding-top: 0.25rem; margin-top: 0.15rem; line-height: 1.25; }
+    .rudder-controls label { gap: 0.3rem; overflow-wrap: anywhere; }
+    .hud-note { overflow-wrap: anywhere; }
+    .flap-panel, .gear-panel { min-height: 0; }
+    #flaps-angle { font-size: clamp(1.5rem, 6vw, 3.5rem); }
 }
 
-@media (max-width: 480px) {
-    .hud-grid { grid-template-columns: minmax(0, 1fr); }
-    .gear-panel { grid-column: auto; min-height: auto; }
-    .hud-header { align-items: flex-start; flex-direction: column; }
+@media (orientation: landscape) and (max-height: 30rem) {
+    .hud-theme nav a { padding-block: 0.15rem; }
+    .hud-header { margin-block: 0.25rem; }
+    .hud-header > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 0.5rem; }
+    #aircraft-name { margin: 0; }
+    .hud-panel { padding-block: 0.25rem; }
+    trim-indicator canvas { width: min(100%, max(7rem, calc(100svh - 13rem))); }
+    gear-indicator canvas { width: min(100%, max(11rem, calc(160svh - 20rem))); }
+    .instrument-scale { height: 1.15rem; }
+    .instrument-scale::before { inset-block: 0.25rem; }
+    .instrument-scale::after { inset-block: 0.15rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
