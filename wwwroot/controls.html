@@ -29,6 +29,10 @@
                 <option value="">Selecione um perfil</option>
             </select>
             <p id="profile-status" role="status">Procurando perfis no PC…</p>
+            <div class="profile-actions">
+                <button id="export-to-profile" type="button" disabled>Exportar para outro perfil</button>
+                <button id="export-new-profile" type="button" disabled>Exportar como novo perfil</button>
+            </div>
         </div>
         <div id="devices"></div>
         <section class="event-history">
@@ -37,6 +41,25 @@
             <ol id="control-events"></ol>
         </section>
     </main>
+    <dialog id="profile-export-dialog" aria-labelledby="profile-export-heading">
+        <form id="profile-export-form">
+            <h2 id="profile-export-heading"></h2>
+            <p id="profile-export-source"></p>
+            <div id="profile-destination-field">
+                <label for="profile-destination">Perfil de destino</label>
+                <select id="profile-destination"></select>
+            </div>
+            <label for="profile-export-name">Nome do perfil para importar</label>
+            <input id="profile-export-name" type="text" required>
+            <p id="profile-export-details"></p>
+            <p>Importe o XML pela engrenagem do perfil em <strong>Configurações → Controles</strong> no MSFS 2024, na mesma categoria do arquivo.</p>
+            <p id="profile-export-status" role="status"></p>
+            <div class="profile-actions">
+                <button id="profile-export-close" type="button">Fechar</button>
+                <button id="profile-export-submit" type="submit">Exportar XML</button>
+            </div>
+        </form>
+    </dialog>
     <template id="device-template">
         <section class="device">
             <h2></h2>

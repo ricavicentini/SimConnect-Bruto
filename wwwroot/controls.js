@@ -7,6 +7,15 @@ const aircraftFilter = document.querySelector('#filter-aircraft');
 const aircraftStatus = document.querySelector('#aircraft-status');
 const eventList = document.querySelector('#control-events');
 const emptyHistory = document.querySelector('#empty-history');
+const copyProfile = document.querySelector('#export-to-profile');
+const createProfile = document.querySelector('#export-new-profile');
+const copyDialog = document.querySelector('#profile-export-dialog');
+const copyForm = document.querySelector('#profile-export-form');
+const destinationField = document.querySelector('#profile-destination-field');
+const destinationSelect = document.querySelector('#profile-destination');
+const exportName = document.querySelector('#profile-export-name');
+const copyStatus = document.querySelector('#profile-export-status');
+const copySubmit = document.querySelector('#profile-export-submit');
 const localTime = new Intl.DateTimeFormat('pt-BR', {
     hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3
 });
@@ -17,10 +26,102 @@ let profiles = null;
 let profileOptions = null;
 let selectedProfileId = null;
 let savingProfile = false;
+let exportSource = null;
+let exportRequest = null;
 
 function sameDevice(first, second) {
     return first.trim().toLowerCase() === second.trim().toLowerCase();
 }
+
+function profileLabel(profile) {
+    return `${profile.name} · ${profile.scope} · ${profile.device}`;
+}
+
+function destinationsFor(source) {
+    return profiles.filter(profile => profile.id !== source.id && sameDevice(profile.device, source.device));
+}
+
+function renderProfileActions() {
+    const source = profiles?.find(profile => profile.id === profileSelect.value);
+    createProfile.disabled = profileSelect.disabled || !source;
+    copyProfile.disabled = createProfile.disabled || destinationsFor(source).length === 0;
+}
+
+function openCopyDialog(copyToDestination) {
+    exportSource = profiles?.find(profile => profile.id === profileSelect.value);
+    if (!exportSource) return;
+
+    document.querySelector('#profile-export-heading').textContent = copyToDestination
+        ? 'Exportar para outro perfil' : 'Exportar como novo perfil';
+    document.querySelector('#profile-export-source').textContent = profileLabel(exportSource);
+    document.querySelector('#profile-export-details').textContent = copyToDestination
+        ? 'Exporta os botões e o POV dos comandos em comum e mantém os eixos do destino.'
+        : 'Exporta os botões e o POV do perfil selecionado para um novo perfil da mesma categoria.';
+    destinationField.hidden = !copyToDestination;
+    destinationSelect.replaceChildren();
+    if (copyToDestination) {
+        for (const destination of destinationsFor(exportSource)) {
+            destinationSelect.add(new Option(profileLabel(destination), destination.id));
+        }
+    }
+    copyStatus.textContent = '';
+    suggestExportName();
+    copyDialog.showModal();
+}
+
+function suggestExportName() {
+    const baseProfile = profiles.find(profile => profile.id === destinationSelect.value) ?? exportSource;
+    exportName.value = `${baseProfile.name} - exportado`;
+    copyStatus.textContent = '';
+}
+
+copyProfile.addEventListener('click', () => openCopyDialog(true));
+createProfile.addEventListener('click', () => openCopyDialog(false));
+destinationSelect.addEventListener('change', suggestExportName);
+document.querySelector('#profile-export-close').addEventListener('click', () => copyDialog.close());
+copyDialog.addEventListener('close', () => exportRequest?.abort());
+
+copyForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const name = exportName.value.trim();
+    const request = new AbortController();
+    exportRequest = request;
+    copySubmit.disabled = true;
+    copyStatus.textContent = 'Preparando o XML…';
+    try {
+        const response = await fetch('/api/control-profiles/export', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: request.signal,
+            body: JSON.stringify({ sourceId: exportSource.id, destinationId: destinationSelect.value || null, name })
+        });
+        if (!response.ok) {
+            const { message } = await response.json();
+            copyStatus.textContent = message ?? 'Não foi possível preparar o XML.';
+            return;
+        }
+
+        const link = document.createElement('a');
+        const url = URL.createObjectURL(await response.blob());
+        link.href = url;
+        link.download = `${name}.xml`;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+        const copied = response.headers.get('X-Exported-Bindings');
+        const skipped = Number(response.headers.get('X-Skipped-Bindings'));
+        copyStatus.textContent = `XML pronto para importar · ${copied} atribuições exportadas`
+            + (skipped > 0 ? ` · ${skipped} incompatíveis` : '');
+    } catch (error) {
+        if (error.name !== 'AbortError')
+            copyStatus.textContent = 'Não foi possível preparar o XML. Verifique a conexão com o painel.';
+    } finally {
+        exportRequest = null;
+        copySubmit.disabled = false;
+    }
+});
 
 function aircraftId(name) {
     return name?.toLowerCase().replace('-aircraft-', '-').replace(/[^a-z0-9]/g, '');
@@ -51,7 +152,7 @@ function renderProfileOptions() {
     if (optionIds !== profileOptions) {
         profileSelect.replaceChildren(new Option('Selecione um perfil', ''));
         for (const profile of choices) {
-            profileSelect.add(new Option(`${profile.name} · ${profile.scope} · ${profile.device}`, profile.id));
+            profileSelect.add(new Option(profileLabel(profile), profile.id));
         }
         profileOptions = optionIds;
         profileStatus.textContent = choices.length > 0
@@ -62,6 +163,7 @@ function renderProfileOptions() {
         profileSelect.value = choices.some(profile => profile.id === selectedProfileId) ? selectedProfileId : '';
     }
     profileSelect.disabled = savingProfile || choices.length === 0;
+    renderProfileActions();
 }
 
 function renderDevices() {
@@ -72,6 +174,7 @@ function renderDevices() {
 profileSelect.addEventListener('change', async () => {
     savingProfile = true;
     profileSelect.disabled = true;
+    renderProfileActions();
     profileStatus.textContent = 'Salvando a seleção…';
     try {
         const response = await fetch('/api/control-profile', {
@@ -181,6 +284,7 @@ async function refreshControls() {
         updateAircraft(null);
         connectedDevices = [];
         profileSelect.disabled = true;
+        renderProfileActions();
         devices.replaceChildren();
     } finally {
         setTimeout(refreshControls, 150);

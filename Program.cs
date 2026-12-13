@@ -19,6 +19,7 @@ app.UseStaticFiles();
 app.MapGet("/api/controls", (FlightControls controls, Readings readings) =>
     controls.Snapshot(readings.CurrentAircraft));
 app.MapGet("/api/control-profiles", FlightSimulatorProfiles.Load);
+app.MapPost("/api/control-profiles/export", FlightSimulatorProfiles.Export);
 app.MapPost("/api/control-profile", (SelectControlProfile selection, RudderRelease rudderRelease,
     CancellationToken cancellationToken) =>
 {
