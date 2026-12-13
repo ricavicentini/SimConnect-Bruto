@@ -1,6 +1,7 @@
 const storageKey = 'simconnect.hud-layout.v1';
 const columns = 3;
-const defaultLayout = ['rudder', 'aileron', 'elevator', 'flaps', 'gear', null];
+const autopilotId = 'autopilot';
+const defaultLayout = ['rudder', 'aileron', 'elevator', 'flaps', 'gear', null, autopilotId, null, null];
 const grid = document.querySelector('#hud-grid');
 const editor = document.querySelector('#hud-editor');
 const editButton = document.querySelector('#edit-hud');
@@ -18,10 +19,14 @@ let moving = null;
 
 function loadLayout() {
     try {
-        const saved = JSON.parse(localStorage.getItem(storageKey));
+        let saved = JSON.parse(localStorage.getItem(storageKey));
+        if (Array.isArray(saved) && saved.length === 2 * columns) saved = [...saved, autopilotId, null, null];
         if (Array.isArray(saved) && saved.length === defaultLayout.length) {
             const ids = saved.filter(id => id !== null);
-            if (ids.every(id => panels.has(id)) && new Set(ids).size === ids.length) return saved;
+            const autopilotIndex = saved.indexOf(autopilotId);
+            const validRow = autopilotIndex === -1 || (autopilotIndex % columns === 0
+                && saved.slice(autopilotIndex + 1, autopilotIndex + columns).every(id => id === null));
+            if (validRow && ids.every(id => panels.has(id)) && new Set(ids).size === ids.length) return saved;
         }
     } catch {
         // The editor can still be used with storage disabled or cleared.
@@ -45,7 +50,11 @@ function place(element, index, span = 1) {
 }
 
 function positionLabel(index) {
-    return `linha ${Math.floor(index / columns) + 1}, coluna ${index % columns + 1}`;
+    return `${rowLabel(index)}, coluna ${index % columns + 1}`;
+}
+
+function rowLabel(index) {
+    return `linha ${Math.floor(index / columns) + 1}`;
 }
 
 function renderLayout() {
@@ -55,7 +64,7 @@ function renderLayout() {
         if (id === null) return;
         const { panel } = panels.get(id);
         const canExpand = id === 'gear' && index % columns !== columns - 1 && layout[index + 1] === null;
-        place(panel, index, canExpand ? 2 : 1);
+        place(panel, index, id === autopilotId ? columns : canExpand ? 2 : 1);
         grid.append(panel);
     });
 
@@ -72,12 +81,19 @@ function selectPanel(id, focusTarget = false) {
     for (const [panelId, panel] of panels) {
         panel.moveButton.setAttribute('aria-pressed', String(panelId === id));
     }
+    const fullRow = id === autopilotId;
+    const autopilotIndex = layout.indexOf(autopilotId);
     targets.forEach((target, index) => {
         const destination = layout[index];
-        target.hidden = id === null;
+        const inAutopilotRow = autopilotIndex >= 0 && index >= autopilotIndex && index < autopilotIndex + columns;
+        target.hidden = id === null || (fullRow ? index % columns !== 0 : inAutopilotRow);
+        place(target, index, fullRow ? columns : 1);
         target.textContent = destination === id ? 'Manter aqui' : 'Mover para cá';
-        const title = destination === null ? 'Posição livre' : panels.get(destination).title;
-        target.setAttribute('aria-label', `${target.textContent}, ${positionLabel(index)}. ${title}.`);
+        const position = fullRow ? rowLabel(index) : positionLabel(index);
+        const occupants = (fullRow ? layout.slice(index, index + columns) : [destination])
+            .filter(component => component !== null).map(component => panels.get(component).title);
+        const title = occupants.join(', ') || 'Posição livre';
+        target.setAttribute('aria-label', `${target.textContent}, ${position}. ${title}.`);
         target.classList.remove('is-targeted');
     });
     if (focusTarget) targets[layout.indexOf(id)].focus();
@@ -89,8 +105,13 @@ function movePanel(index) {
     const from = layout.indexOf(id);
     selectPanel(null);
     if (from !== index) {
-        [layout[from], layout[index]] = [layout[index], layout[from]];
-        saveLayout(`${panels.get(id).title} movido para ${positionLabel(index)}.`);
+        const fullRow = id === autopilotId;
+        const count = fullRow ? columns : 1;
+        const destination = layout.slice(index, index + count);
+        const source = layout.slice(from, from + count);
+        layout.splice(index, count, ...source);
+        layout.splice(from, count, ...destination);
+        saveLayout(`${panels.get(id).title} movido para ${fullRow ? rowLabel(index) : positionLabel(index)}.`);
     }
     panels.get(id).moveButton.focus({ preventScroll: true });
 }
@@ -212,11 +233,24 @@ editButton.addEventListener('click', () => {
 addForm.addEventListener('submit', event => {
     event.preventDefault();
     const id = componentSelect.value;
-    const index = layout.indexOf(null);
-    if (index === -1 || !panels.has(id) || layout.includes(id)) return;
+    if (!panels.has(id) || layout.includes(id)) return;
+    const autopilotIndex = layout.indexOf(autopilotId);
+    let index = layout.findIndex((component, position) =>
+        component === null && (autopilotIndex === -1 || position < autopilotIndex || position >= autopilotIndex + columns));
+    if (id === autopilotId) {
+        index = layout.findIndex((_, position) => position % columns === 0
+            && layout.slice(position, position + columns).every(component => component === null));
+        if (index === -1) {
+            // Five narrow panels fit in two rows. Keep their reading order to free the last row.
+            const visible = layout.filter(component => component !== null);
+            layout = defaultLayout.map((_, position) => visible[position] ?? null);
+            index = layout.length - columns;
+        }
+    }
+    if (index === -1) return;
     selectPanel(null);
     layout[index] = id;
-    saveLayout(`${panels.get(id).title} adicionado na ${positionLabel(index)}.`);
+    saveLayout(`${panels.get(id).title} adicionado na ${id === autopilotId ? rowLabel(index) : positionLabel(index)}.`);
     panels.get(id).moveButton.focus();
 });
 

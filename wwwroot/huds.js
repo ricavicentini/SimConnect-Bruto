@@ -1,5 +1,6 @@
 import './hud-components.js';
 import './hud-layout.js';
+import { renderAutopilot } from './hud-autopilot.js';
 
 const statusLine = document.querySelector('#status');
 const aircraftName = document.querySelector('#aircraft-name');
@@ -101,12 +102,15 @@ async function refresh() {
         aircraftName.hidden = !hud.aircraft;
         aircraftName.textContent = hud.aircraft ?? '';
         renderInstruments(hud);
+        renderAutopilot(hud.autopilot, hud.autopilot === undefined
+            ? 'Reinicie o SimConnect Bruto no PC para carregar o piloto automático.' : undefined);
         canCenter = hud.rudderTrimAvailable;
         if (!savingAutoCenter) autoCenterState = hud.rudderRelease;
     } catch {
         showStatus('Sem conexão com o programa no PC.', 'error');
         aircraftName.hidden = true;
         renderInstruments(null);
+        renderAutopilot(null, 'Sem conexão com o programa no PC.');
         canCenter = false;
         if (!savingAutoCenter) autoCenterState = null;
     } finally {

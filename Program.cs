@@ -35,6 +35,17 @@ app.MapGet("/samples", (Readings readings, SimConnectReader simConnect, FlightCo
     readings.Snapshot(simConnect.CenterAvailable, controls.RudderReleaseStatus(readings.CurrentAircraft)));
 app.MapGet("/api/hud", (Readings readings, SimConnectReader simConnect, FlightControls controls) =>
     readings.HudSnapshot(simConnect.CenterAvailable, controls.RudderReleaseStatus(readings.CurrentAircraft)));
+app.MapPost("/api/autopilot/{control}", async (
+    string control, AutopilotCommand command, SimConnectReader simConnect, CancellationToken cancellationToken) =>
+{
+    if (Autopilot.Resolve(control, command) is not { } action)
+        return Results.BadRequest(new { message = "Comando ou valor de piloto automático inválido." });
+
+    var error = await simConnect.SetAutopilot(action.Event, action.Data, action.Slot, cancellationToken);
+    return error is null
+        ? Results.Ok(new { message = "Comando enviado ao simulador." })
+        : Results.Json(new { message = error }, statusCode: 503);
+});
 app.MapPost("/rudder/auto-center", (SetRudderRelease setting, RudderRelease rudderRelease,
     Readings readings, FlightControls controls) =>
 {
@@ -103,12 +114,14 @@ sealed class Readings
     private string status = "Procurando o simulador…";
     private bool isError;
     private Sample? latest;
+    private Sample? autopilotSample;
 
     public void BeginSession()
     {
         lock (gate)
         {
             latest = null;
+            autopilotSample = null;
             status = "Conectado. Aguardando a primeira amostra…";
             isError = false;
         }
@@ -142,6 +155,25 @@ sealed class Readings
             latest = sample;
     }
 
+    public void SetAutopilotSample(Sample? sample)
+    {
+        lock (gate)
+            autopilotSample = sample;
+    }
+
+    public uint? AutopilotSlot(AircraftIdentity aircraft, string? slot)
+    {
+        lock (gate)
+        {
+            var sample = FreshAutopilotSample();
+            return CurrentAircraft == aircraft && Autopilot.IsAvailable(sample) ? Autopilot.Slot(sample, slot) : null;
+        }
+    }
+
+    private Sample? FreshAutopilotSample() =>
+        autopilotSample is { } sample && DateTimeOffset.UtcNow - sample.ReceivedAt < TimeSpan.FromSeconds(3)
+            ? sample : null;
+
     public object Snapshot(bool rudderTrimAvailable, RudderReleaseStatus rudderRelease)
     {
         lock (gate)
@@ -173,7 +205,9 @@ sealed class Readings
                 AileronTrim = Value("AILERON TRIM PCT"),
                 ElevatorTrim = Value("ELEVATOR TRIM PCT EX2"),
                 FlapDegrees = Value("TRAILING EDGE FLAPS LEFT ANGLE") * (180 / Math.PI),
-                Gear = new[] { Value("GEAR LEFT POSITION"), Value("GEAR CENTER POSITION"), Value("GEAR RIGHT POSITION") }
+                Gear = new[] { Value("GEAR LEFT POSITION"), Value("GEAR CENTER POSITION"), Value("GEAR RIGHT POSITION") },
+                Autopilot = rudderTrimAvailable && CurrentAircraft is not null
+                    ? global::Autopilot.Snapshot(FreshAutopilotSample()) : null
             };
 
             double? Value(string name) =>
@@ -208,6 +242,8 @@ sealed class SimConnectReader(Readings readings, RudderRelease rudderRelease, IL
     private const uint SimulationStateRequestId = 4;
     private const uint HudRequestId = 5;
     private const uint HudDefinitionId = 3;
+    private const uint AutopilotRequestId = 6;
+    private const uint AutopilotDefinitionId = 4;
     private const uint UserAircraft = 0;
     private const uint OncePerSecond = 4;
     private const uint SimFrame = 3;
@@ -221,7 +257,8 @@ sealed class SimConnectReader(Readings readings, RudderRelease rudderRelease, IL
     private const int ExceptionSize = HeaderSize + 3 * sizeof(uint);
     private const int DataOffset = HeaderSize + 7 * sizeof(uint);
     private const int SystemStateTextOffset = HeaderSize + 3 * sizeof(uint);
-    private const string TrimUnavailable = "SimConnect indisponível para zerar o trim.";
+    private const string CommandUnavailable = "Comando indisponível. Verifique a conexão ou tente novamente.";
+    private const string AutopilotUnavailable = "Piloto automático indisponível para a aeronave atual.";
     private static readonly Dictionary<CenterEvent, string> CenterEvents = new()
     {
         [CenterEvent.RudderTrim] = "RUDDER_TRIM_SET",
@@ -229,17 +266,27 @@ sealed class SimConnectReader(Readings readings, RudderRelease rudderRelease, IL
         [CenterEvent.AileronTrim] = "AILERON_TRIM_SET",
         [CenterEvent.ElevatorTrim] = "ELEVATOR_TRIM_SET"
     };
-    private volatile ChannelWriter<CenterCommand>? centerCommands;
+    private volatile ChannelWriter<SimulatorCommand>? simulatorCommands;
 
-    public bool CenterAvailable => centerCommands is not null;
+    public bool CenterAvailable => simulatorCommands is not null;
 
-    public async Task<string?> CenterTrim(CenterEvent centerEvent, CancellationToken cancellationToken)
+    public Task<string?> CenterTrim(CenterEvent centerEvent, CancellationToken cancellationToken) =>
+        SendCommand(CenterEvents[centerEvent], 0, cancellationToken);
+
+    public Task<string?> SetAutopilot(string eventName, uint data, string? slot, CancellationToken cancellationToken) =>
+        readings.CurrentAircraft is { } aircraft && readings.AutopilotSlot(aircraft, slot) is not null
+            ? SendCommand(eventName, data, cancellationToken, requiredAircraft: aircraft, referenceSlot: slot)
+            : Task.FromResult<string?>(AutopilotUnavailable);
+
+    private async Task<string?> SendCommand(string eventName, uint data, CancellationToken cancellationToken,
+        AircraftIdentity? requiredAircraft = null, string? referenceSlot = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var command = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var registration = cancellationToken.Register(() => command.TrySetCanceled(cancellationToken));
-        if (centerCommands?.TryWrite(new CenterCommand(centerEvent, command)) != true)
-            return "Comando indisponível. Verifique a conexão ou tente novamente.";
+        if (simulatorCommands?.TryWrite(new SimulatorCommand(eventName, data, command,
+            RequiredAircraft: requiredAircraft, ReferenceSlot: referenceSlot)) != true)
+            return CommandUnavailable;
 
         return await command.Task;
     }
@@ -248,7 +295,7 @@ sealed class SimConnectReader(Readings readings, RudderRelease rudderRelease, IL
     {
         var aircraft = readings.CurrentAircraft;
         if (rule.CanRun(aircraft))
-            centerCommands?.TryWrite(new CenterCommand(CenterEvent.Rudder, null, rule, aircraft));
+            simulatorCommands?.TryWrite(new SimulatorCommand(CenterEvents[CenterEvent.Rudder], 0, null, rule, aircraft));
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -290,20 +337,31 @@ sealed class SimConnectReader(Readings readings, RudderRelease rudderRelease, IL
         int result = SimConnect_Open(out var handle, "SimConnect Bruto", IntPtr.Zero, 0, IntPtr.Zero, 0);
         Check(result, "Aguardando o Flight Simulator");
 
-        var commands = Channel.CreateBounded<CenterCommand>(1);
+        var commands = Channel.CreateBounded<SimulatorCommand>(1);
         try
         {
             var sentCalls = new Dictionary<uint, string>();
             RequestSamples(Readings.Variables, RequestId, DefinitionId, OncePerSecond, 0);
             RequestSamples(Readings.HudVariables, HudRequestId, HudDefinitionId, SimFrame, 2);
+            var eventIds = new Dictionary<string, uint>();
             foreach (var (centerEvent, name) in CenterEvents)
-                CheckAndTrack(SimConnect_MapClientEventToSimEvent(handle, (uint)centerEvent, name),
-                    $"SimConnect_MapClientEventToSimEvent({name})");
+                MapEvent(name, (uint)centerEvent);
+            try
+            {
+                uint eventId = 100;
+                foreach (var name in Autopilot.Events)
+                    MapEvent(name, eventId++);
+                RequestSamples(Autopilot.Variables, AutopilotRequestId, AutopilotDefinitionId, SimFrame, 8, flags: 0);
+            }
+            catch (InvalidOperationException error)
+            {
+                logger.LogWarning("{Message}", error.Message);
+            }
             RequestAircraftIdentity();
             readings.BeginSession();
-            centerCommands = commands.Writer;
+            simulatorCommands = commands.Writer;
 
-            uint lastCenterPacket = 0;
+            uint lastCommandPacket = 0;
             long nextAircraftPoll = 0;
             var aircraftTitle = "";
             var aircraftCategory = "";
@@ -320,6 +378,7 @@ sealed class SimConnectReader(Readings readings, RudderRelease rudderRelease, IL
                 }
 
                 var aircraftChanged = false;
+                Sample? autopilotSample = null;
                 while (SimConnect_GetNextDispatch(handle, out var message, out var length) == 0
                     && message != IntPtr.Zero && length >= HeaderSize)
                 {
@@ -359,27 +418,54 @@ sealed class SimConnectReader(Readings readings, RudderRelease rudderRelease, IL
                         {
                             readings.AddHud(hud);
                         }
+                        else if (request == AutopilotRequestId)
+                        {
+                            autopilotSample = ReadSample(message, length, Autopilot.Variables);
+                        }
                     }
                 }
 
+                var previousAircraft = readings.CurrentAircraft;
+                var currentAircraft = previousAircraft;
                 if (aircraftChanged)
-                    readings.CurrentAircraft = inFlight && aircraftTitle.Length > 0
+                    currentAircraft = inFlight && aircraftTitle.Length > 0
                         ? AircraftIdentity.FromPath(aircraftTitle, aircraftCategory, aircraftPath)
                         : null;
+                if (currentAircraft != previousAircraft)
+                {
+                    readings.SetAutopilotSample(null);
+                    readings.CurrentAircraft = currentAircraft;
+                }
+                else if (currentAircraft is not null && autopilotSample is not null)
+                {
+                    readings.SetAutopilotSample(autopilotSample);
+                }
 
                 if (commands.Reader.TryRead(out var command) && command.Completion?.Task.IsCompleted != true
                     && (command.Rule is null || (ReferenceEquals(command.Rule, rudderRelease.Current)
-                        && command.Aircraft == readings.CurrentAircraft)))
+                        && command.Aircraft == currentAircraft)))
                 {
                     try
                     {
-                        var eventName = CenterEvents[command.Event];
-                        var sendResult = SimConnect_TransmitClientEvent(handle, UserAircraft, (uint)command.Event,
-                            0, HighestPriority, GroupIdIsPriority);
+                        var slot = command.RequiredAircraft is { } aircraft
+                            ? readings.AutopilotSlot(aircraft, command.ReferenceSlot) : 0;
+                        if (slot is null)
+                        {
+                            command.Completion?.TrySetResult(AutopilotUnavailable);
+                            continue;
+                        }
+
+                        var eventName = command.Event;
+                        var eventId = eventIds[eventName];
+                        var sendResult = command.ReferenceSlot is null
+                            ? SimConnect_TransmitClientEvent(handle, UserAircraft, eventId, command.Data,
+                                HighestPriority, GroupIdIsPriority)
+                            : SimConnect_TransmitClientEvent_EX1(handle, UserAircraft, eventId,
+                                HighestPriority, GroupIdIsPriority, command.Data, slot.Value, 0, 0, 0);
                         if (sendResult >= 0)
                         {
-                            sentCalls.Remove(lastCenterPacket);
-                            lastCenterPacket = CheckAndTrack(sendResult, eventName);
+                            sentCalls.Remove(lastCommandPacket);
+                            lastCommandPacket = CheckAndTrack(sendResult, eventName);
                             command.Completion?.TrySetResult(null);
                             if (command.Rule is not null)
                                 logger.LogInformation("RUDDER_CENTER enviado na soltura do botão do leme.");
@@ -395,7 +481,7 @@ sealed class SimConnectReader(Readings readings, RudderRelease rudderRelease, IL
                     }
                     finally
                     {
-                        command.Completion?.TrySetResult(TrimUnavailable);
+                        command.Completion?.TrySetResult(CommandUnavailable);
                     }
                 }
 
@@ -413,14 +499,22 @@ sealed class SimConnectReader(Readings readings, RudderRelease rudderRelease, IL
                 return 0;
             }
 
-            void RequestSamples((string Name, string Unit)[] variables, uint request, uint definition, uint period, uint interval)
+            void MapEvent(string name, uint eventId)
+            {
+                CheckAndTrack(SimConnect_MapClientEventToSimEvent(handle, eventId, name),
+                    $"SimConnect_MapClientEventToSimEvent({name})");
+                eventIds.Add(name, eventId);
+            }
+
+            void RequestSamples((string Name, string Unit)[] variables, uint request, uint definition, uint period, uint interval,
+                uint flags = Changed)
             {
                 foreach (var (name, unit) in variables)
                     CheckAndTrack(SimConnect_AddToDataDefinition(handle, definition, name, unit, Float64, 0, uint.MaxValue),
                         $"SimConnect_AddToDataDefinition(\"{name}\", \"{unit}\")");
 
                 CheckAndTrack(SimConnect_RequestDataOnSimObject(handle, request, definition, UserAircraft,
-                    period, Changed, 0, interval, 0),
+                    period, flags, 0, interval, 0),
                     $"SimConnect_RequestDataOnSimObject(requestId={request}, definitionId={definition})");
             }
 
@@ -444,10 +538,10 @@ sealed class SimConnectReader(Readings readings, RudderRelease rudderRelease, IL
         finally
         {
             readings.CurrentAircraft = null;
-            centerCommands = null;
+            simulatorCommands = null;
             commands.Writer.TryComplete();
             while (commands.Reader.TryRead(out var command))
-                command.Completion?.TrySetResult(TrimUnavailable);
+                command.Completion?.TrySetResult(CommandUnavailable);
             SimConnect_Close(handle);
         }
     }
@@ -523,8 +617,9 @@ sealed class SimConnectReader(Readings readings, RudderRelease rudderRelease, IL
 
     private enum MessageKind { Exception = 1, Quit = 3, SimObjectData = 8, SystemState = 15 }
 
-    private sealed record CenterCommand(CenterEvent Event, TaskCompletionSource<string?>? Completion, ReleaseRule? Rule = null,
-        AircraftIdentity? Aircraft = null);
+    private sealed record SimulatorCommand(string Event, uint Data, TaskCompletionSource<string?>? Completion,
+        ReleaseRule? Rule = null, AircraftIdentity? Aircraft = null, AircraftIdentity? RequiredAircraft = null,
+        string? ReferenceSlot = null);
 
     [DllImport("SimConnect.dll", CharSet = CharSet.Ansi, ExactSpelling = true)]
     private static extern int SimConnect_Open(out IntPtr handle, string name, IntPtr window,
@@ -547,6 +642,10 @@ sealed class SimConnectReader(Readings readings, RudderRelease rudderRelease, IL
     [DllImport("SimConnect.dll", ExactSpelling = true)]
     private static extern int SimConnect_TransmitClientEvent(IntPtr handle, uint objectId, uint eventId,
         uint data, uint groupId, uint flags);
+
+    [DllImport("SimConnect.dll", ExactSpelling = true)]
+    private static extern int SimConnect_TransmitClientEvent_EX1(IntPtr handle, uint objectId, uint eventId,
+        uint groupId, uint flags, uint data0, uint data1, uint data2, uint data3, uint data4);
 
     [DllImport("SimConnect.dll", ExactSpelling = true)]
     private static extern int SimConnect_GetNextDispatch(IntPtr handle, out IntPtr message, out uint length);

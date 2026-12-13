@@ -27,7 +27,7 @@
         </header>
 
         <div id="hud-editor" hidden>
-            <p id="hud-edit-help">Arraste pelo botão Mover ou selecione Mover e escolha uma posição. Se a posição estiver ocupada, os painéis trocam de lugar.</p>
+            <p id="hud-edit-help">Arraste pelo botão Mover ou selecione Mover e escolha um destino. Se estiver ocupado, os painéis trocam de lugar. O piloto automático troca a linha inteira.</p>
             <form id="hud-add-form" hidden>
                 <label for="hud-component">Componente</label>
                 <select id="hud-component"></select>
@@ -80,6 +80,49 @@
             <section class="hud-panel gear-panel" data-component="gear" aria-labelledby="gear-heading">
                 <header class="panel-heading"><h2 id="gear-heading">Trem de pouso</h2></header>
                 <gear-indicator id="landing-gear"></gear-indicator>
+            </section>
+
+            <section class="hud-panel autopilot-panel" data-component="autopilot" aria-labelledby="autopilot-heading">
+                <header class="panel-heading"><h2 id="autopilot-heading">Piloto automático</h2></header>
+                <div class="autopilot-modes" role="group" aria-label="Modos do piloto automático">
+                    <button type="button" data-ap-mode="ap" aria-label="AP — Piloto automático" aria-pressed="false" disabled>AP</button>
+                    <button type="button" data-ap-mode="hdg" aria-label="HDG — Proa" aria-pressed="false" disabled>HDG</button>
+                    <button type="button" data-ap-mode="nav" aria-label="NAV — Navegação" aria-pressed="false" disabled>NAV</button>
+                    <button type="button" data-ap-mode="apr" aria-label="APR — Aproximação" aria-pressed="false" disabled>APR</button>
+                    <button type="button" data-ap-mode="alt" aria-label="ALT — Manter altitude" aria-pressed="false" disabled>ALT</button>
+                    <button type="button" data-ap-mode="vs" aria-label="VS — Velocidade vertical" aria-pressed="false" disabled>VS</button>
+                </div>
+                <div class="autopilot-targets" aria-describedby="autopilot-dial-help">
+                    <form class="autopilot-target" data-ap-target="heading" data-ap-reading="heading" data-detent="1" data-wrap>
+                        <label for="ap-heading"><span>Proa</span> <small>°</small></label>
+                        <input class="autopilot-readout" id="ap-heading" type="number" min="0" max="359" step="1" placeholder="—" aria-describedby="autopilot-dial-help" required disabled>
+                        <div class="autopilot-dial" role="group" aria-label="Seletor de proa">
+                            <span class="autopilot-dial-face" aria-hidden="true"></span>
+                            <button type="button" data-turn="-1" aria-label="Diminuir proa em 1 grau" disabled>−</button>
+                            <button type="button" data-turn="1" aria-label="Aumentar proa em 1 grau" disabled>+</button>
+                        </div>
+                    </form>
+                    <form class="autopilot-target" data-ap-target="altitude" data-ap-reading="altitude" data-detent="100">
+                        <label for="ap-altitude"><span>Altitude</span> <small>ft</small></label>
+                        <input class="autopilot-readout" id="ap-altitude" type="number" min="-1000" max="60000" step="1" placeholder="—" aria-describedby="autopilot-dial-help" required disabled>
+                        <div class="autopilot-dial" role="group" aria-label="Seletor de altitude">
+                            <span class="autopilot-dial-face" aria-hidden="true"></span>
+                            <button type="button" data-turn="-1" aria-label="Diminuir altitude em 100 pés" disabled>−</button>
+                            <button type="button" data-turn="1" aria-label="Aumentar altitude em 100 pés" disabled>+</button>
+                        </div>
+                    </form>
+                    <form class="autopilot-target" data-ap-target="vertical-speed" data-ap-reading="verticalSpeed" data-detent="100">
+                        <label for="ap-vs"><span>Vel. vertical</span> <small>ft/min</small></label>
+                        <input class="autopilot-readout" id="ap-vs" type="number" min="-6000" max="6000" step="1" placeholder="—" aria-describedby="autopilot-dial-help" required disabled>
+                        <div class="autopilot-dial" role="group" aria-label="Seletor de velocidade vertical">
+                            <span class="autopilot-dial-face" aria-hidden="true"></span>
+                            <button type="button" data-turn="-1" aria-label="Diminuir velocidade vertical em 100 pés por minuto" disabled>−</button>
+                            <button type="button" data-turn="1" aria-label="Aumentar velocidade vertical em 100 pés por minuto" disabled>+</button>
+                        </div>
+                    </form>
+                </div>
+                <p id="autopilot-dial-help" class="hud-note">Role sobre o seletor ou use − e +. Para digitar, confirme com Enter.</p>
+                <p id="autopilot-status" class="hud-note" role="status">Aguardando dados do piloto automático…</p>
             </section>
         </div>
 
