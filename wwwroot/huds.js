@@ -1,4 +1,5 @@
 import './hud-components.js';
+import './hud-layout.js';
 
 const statusLine = document.querySelector('#status');
 const aircraftName = document.querySelector('#aircraft-name');

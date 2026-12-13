@@ -20,11 +20,25 @@
                 <h1>HUD de voo</h1>
                 <p id="aircraft-name" hidden></p>
             </div>
-            <p id="status" role="status" data-state="waiting">Conectando…</p>
+            <div class="hud-header-actions">
+                <p id="status" role="status" data-state="waiting">Conectando…</p>
+                <button id="edit-hud" type="button" aria-expanded="false" aria-controls="hud-editor" hidden>Editar HUD</button>
+            </div>
         </header>
 
-        <div class="hud-grid">
-            <section class="hud-panel" aria-labelledby="rudder-heading">
+        <div id="hud-editor" hidden>
+            <p id="hud-edit-help">Arraste pelo botão Mover ou selecione Mover e escolha uma posição. Se a posição estiver ocupada, os painéis trocam de lugar.</p>
+            <form id="hud-add-form" hidden>
+                <label for="hud-component">Componente</label>
+                <select id="hud-component"></select>
+                <button type="submit">Adicionar</button>
+            </form>
+        </div>
+        <p id="hud-layout-status" class="hud-layout-status" role="status"></p>
+        <p id="hud-empty" hidden>O HUD está vazio. Use Editar HUD para adicionar componentes.</p>
+
+        <div class="hud-grid" id="hud-grid">
+            <section class="hud-panel" data-component="rudder" aria-labelledby="rudder-heading">
                 <header class="panel-heading">
                     <h2 id="rudder-heading">Rudder trim</h2>
                     <button type="button" data-center-trim="rudder" aria-label="Zerar rudder trim" aria-describedby="trim-status" disabled>Zerar</button>
@@ -40,7 +54,7 @@
                 </div>
             </section>
 
-            <section class="hud-panel" aria-labelledby="aileron-heading">
+            <section class="hud-panel" data-component="aileron" aria-labelledby="aileron-heading">
                 <header class="panel-heading">
                     <h2 id="aileron-heading">Aileron trim</h2>
                     <button type="button" data-center-trim="aileron" aria-label="Zerar aileron trim" aria-describedby="aileron-trim-status" disabled>Zerar</button>
@@ -49,7 +63,7 @@
                 <p id="aileron-trim-status" class="hud-note" role="status"></p>
             </section>
 
-            <section class="hud-panel" aria-labelledby="elevator-heading">
+            <section class="hud-panel" data-component="elevator" aria-labelledby="elevator-heading">
                 <header class="panel-heading">
                     <h2 id="elevator-heading">Elevator trim</h2>
                     <button type="button" data-center-trim="elevator" aria-label="Zerar elevator trim" aria-describedby="elevator-trim-status" disabled>Zerar</button>
@@ -58,12 +72,12 @@
                 <p id="elevator-trim-status" class="hud-note" role="status"></p>
             </section>
 
-            <section class="hud-panel flap-panel" aria-labelledby="flaps-heading">
+            <section class="hud-panel flap-panel" data-component="flaps" aria-labelledby="flaps-heading">
                 <header class="panel-heading"><h2 id="flaps-heading">Flaps</h2></header>
                 <output id="flaps-angle" aria-labelledby="flaps-heading">—</output>
             </section>
 
-            <section class="hud-panel gear-panel" aria-labelledby="gear-heading">
+            <section class="hud-panel gear-panel" data-component="gear" aria-labelledby="gear-heading">
                 <header class="panel-heading"><h2 id="gear-heading">Trem de pouso</h2></header>
                 <gear-indicator id="landing-gear"></gear-indicator>
             </section>

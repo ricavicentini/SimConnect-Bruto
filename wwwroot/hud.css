@@ -37,11 +37,69 @@
 #status[data-state="online"]::before { background: #70d8a4; }
 #status[data-state="error"]::before { background: #f08285; }
 
+.hud-header-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+}
+
+#edit-hud, #hud-add-form button, #hud-component, .hud-panel-actions button, .hud-drop-target {
+    border: 1px solid #405167;
+    border-radius: 0.3rem;
+    background: #202b39;
+    color: var(--ink);
+    padding: 0.25rem 0.5rem;
+    font: inherit;
+    font-size: 0.8rem;
+}
+
+#edit-hud:hover, #hud-add-form button:hover, .hud-panel-actions button:hover { background: #2c3b4c; }
+
+#hud-editor {
+    margin-bottom: 0.65rem;
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+
+#hud-edit-help { margin: 0 0 0.4rem; }
+#hud-add-form { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; }
+#hud-component { max-width: 100%; }
+#hud-add-form[hidden], .hud-panel[hidden] { display: none; }
+
+.hud-layout-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
 .hud-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.85rem;
 }
+
+.hud-grid.is-editing { grid-template-rows: repeat(2, minmax(4rem, auto)); }
+.hud-panel-actions { display: none; }
+.is-editing .hud-panel-actions { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-bottom: 0.4rem; }
+.hud-panel-actions button { min-height: 2rem; }
+.hud-move { cursor: grab; touch-action: none; user-select: none; }
+.hud-move:active { cursor: grabbing; }
+
+.hud-drop-target {
+    position: relative;
+    z-index: 1;
+    min-width: 0;
+    border: 1px dashed var(--accent);
+    background: rgb(15 20 28 / 86%);
+    color: var(--accent);
+    overflow-wrap: anywhere;
+}
+
+.hud-drop-target:is(:hover, :focus-visible, .is-targeted) { background: #24453e; }
 
 .hud-panel {
     min-width: 0;
@@ -175,7 +233,8 @@ gear-indicator canvas { max-width: 38rem; }
 @media (orientation: landscape) and (max-height: 30rem) {
     .hud-theme nav a { padding-block: 0.15rem; }
     .hud-header { margin-block: 0.25rem; }
-    .hud-header > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 0.5rem; }
+    .hud-header > div:first-child { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 0.5rem; }
+    #edit-hud { padding-block: 0.1rem; }
     #aircraft-name { margin: 0; }
     .hud-panel { padding-block: 0.25rem; }
     trim-indicator canvas { width: min(100%, max(7rem, calc(100svh - 13rem))); }
