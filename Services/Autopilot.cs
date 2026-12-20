@@ -1,30 +1,9 @@
+using static SimVariables;
+
 sealed record AutopilotCommand(bool? Enabled, int? Value);
 
 static class Autopilot
 {
-    private const string Available = "AUTOPILOT AVAILABLE";
-    private const string Master = "AUTOPILOT MASTER";
-    private const string Heading = "AUTOPILOT HEADING LOCK";
-    private const string Navigation = "AUTOPILOT NAV1 LOCK";
-    private const string Approach = "AUTOPILOT APPROACH HOLD";
-    private const string ApproachArmed = "AUTOPILOT APPROACH ARM";
-    private const string Altitude = "AUTOPILOT ALTITUDE LOCK";
-    private const string VerticalSpeed = "AUTOPILOT VERTICAL HOLD";
-    private const string HeadingTarget = "AUTOPILOT HEADING LOCK DIR";
-    private const string AltitudeTarget = "AUTOPILOT ALTITUDE LOCK VAR";
-    private const string VerticalSpeedTarget = "AUTOPILOT VERTICAL HOLD VAR";
-    private const string HeadingSlot = "AUTOPILOT HEADING SLOT INDEX";
-    private const string AltitudeSlot = "AUTOPILOT ALTITUDE SLOT INDEX";
-    private const string VerticalSpeedSlot = "AUTOPILOT VS SLOT INDEX";
-
-    public static readonly (string Name, string Unit)[] Variables =
-    [
-        (Available, "Bool"), (Master, "Bool"), (Heading, "Bool"), (Navigation, "Bool"),
-        (Approach, "Bool"), (ApproachArmed, "Bool"), (Altitude, "Bool"), (VerticalSpeed, "Bool"),
-        (HeadingTarget, "Degrees"), (AltitudeTarget, "Feet"), (VerticalSpeedTarget, "ft/min"),
-        (HeadingSlot, "Number"), (AltitudeSlot, "Number"), (VerticalSpeedSlot, "Number")
-    ];
-
     private static readonly Dictionary<string, (string On, string Off)> Modes = new()
     {
         ["ap"] = ("AUTOPILOT_ON", "AUTOPILOT_OFF"),
