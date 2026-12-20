@@ -197,6 +197,36 @@ trim-indicator[data-available="false"] .instrument-scale i { visibility: hidden;
     background: radial-gradient(ellipse at center 85%, #1d2938, #18202b 70%);
 }
 gear-indicator canvas { max-width: 38rem; }
+.gear-light-readouts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    max-width: 27rem;
+    margin: 0 auto;
+}
+.gear-light-readout {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.15rem 0.5rem;
+    padding: 0.35rem 0.55rem;
+    border: 1px solid #405167;
+    border-radius: 0.3rem;
+    background: #182331;
+    color: #a6b4c5;
+    font-size: 0.7rem;
+    font-weight: 650;
+    letter-spacing: 0.03em;
+}
+.gear-light-readout strong { font-size: 0.8rem; }
+.gear-light-readout[data-light="landing"][data-state="on"] { border-color: #b8a375; background: #302a20; color: #f6dda2; }
+.gear-light-readout[data-light="taxi"][data-state="on"] { border-color: #618dab; background: #1c2c3c; color: #96d7fb; }
+.gear-light-readout[data-light="nav"][data-state="on"] { border-color: #438b68; background: #1a3029; color: #68dfa3; }
+.gear-light-readout[data-light="strobe"][data-state="on"] { border-color: #a6b4c5; background: #293341; color: #f2f6ff; }
+.gear-light-readout[data-light="parking"] { grid-column: 1 / -1; }
+.gear-light-readout[data-light="parking"][data-state="on"] { border-color: #ac5964; background: #371f28; color: #ff8790; }
+.gear-light-readout[data-state="unknown"] { color: #8c9bb0; }
 
 .autopilot-panel { grid-column: 1 / -1; }
 .autopilot-modes, .autopilot-targets {

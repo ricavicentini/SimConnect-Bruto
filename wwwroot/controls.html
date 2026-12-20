@@ -4,8 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Controles · SimConnect Bruto</title>
-    <link rel="stylesheet" href="/site.css">
-    <script src="/controls.js" defer></script>
+    <link rel="stylesheet" href="/site.css?v=3">
+    <script src="/controls.js?v=3" defer></script>
 </head>
 <body>
     <nav aria-label="Navegação principal">
@@ -16,29 +16,54 @@
     <main>
         <h1>Controles</h1>
         <p id="controls-status" role="status">Procurando controles no PC…</p>
-        <div class="profile-picker">
-            <div class="aircraft-filter">
-                <label for="filter-aircraft">
-                    <input id="filter-aircraft" type="checkbox" checked disabled aria-describedby="aircraft-status">
-                    Filtrar pela aeronave em voo
-                </label>
-                <p id="aircraft-status" role="status">Aguardando a identificação da aeronave…</p>
-            </div>
-            <label for="control-profile">Perfil salvo do MSFS 2024</label>
-            <select id="control-profile" disabled aria-describedby="profile-status">
-                <option value="">Selecione um perfil</option>
-            </select>
-            <p id="profile-status" role="status">Procurando perfis no PC…</p>
-            <div class="profile-actions">
-                <button id="export-to-profile" type="button" disabled>Exportar para outro perfil</button>
-                <button id="export-new-profile" type="button" disabled>Exportar como novo perfil</button>
-            </div>
+        <div class="control-tabs" role="tablist" aria-label="Tipos de controles">
+            <a id="tab-yoke" href="#yoke-panel" role="tab" aria-selected="true" aria-controls="yoke-panel" data-category="yoke">Yoke <span>0</span></a>
+            <a id="tab-x56" href="#x56-panel" role="tab" aria-selected="false" aria-controls="x56-panel" data-category="x56" tabindex="-1">HOTAS X-56 <span>0</span></a>
+            <a id="tab-throttle" href="#throttle-panel" role="tab" aria-selected="false" aria-controls="throttle-panel" data-category="throttle" tabindex="-1">Throttle <span>0</span></a>
+            <a id="tab-joystick" href="#joystick-panel" role="tab" aria-selected="false" aria-controls="joystick-panel" data-category="joystick" tabindex="-1">Joystick <span>0</span></a>
+            <a id="tab-other" href="#other-panel" role="tab" aria-selected="false" aria-controls="other-panel" data-category="other" tabindex="-1">Outros <span>0</span></a>
         </div>
-        <div id="devices"></div>
-        <section class="event-history">
-            <h2>Eventos recentes</h2>
-            <p id="empty-history">Pressione e solte um botão para identificar o número dele.</p>
-            <ol id="control-events"></ol>
+        <section id="yoke-panel" class="control-panel" role="tabpanel" aria-labelledby="tab-yoke" tabindex="0">
+            <h2 class="control-panel-title">Yoke</h2>
+            <div id="control-content">
+                <div class="profile-picker">
+                    <div class="aircraft-filter">
+                        <label for="filter-aircraft">
+                            <input id="filter-aircraft" type="checkbox" checked disabled aria-describedby="aircraft-status">
+                            Filtrar pela aeronave em voo
+                        </label>
+                        <p id="aircraft-status" role="status">Aguardando a identificação da aeronave…</p>
+                    </div>
+                    <label for="control-profile">Perfil salvo do MSFS 2024</label>
+                    <select id="control-profile" disabled aria-describedby="profile-status">
+                        <option value="">Selecione um perfil</option>
+                    </select>
+                    <p id="profile-status" role="status">Procurando perfis no PC…</p>
+                    <div class="profile-actions">
+                        <button id="export-to-profile" type="button" disabled>Exportar para outro perfil</button>
+                        <button id="export-new-profile" type="button" disabled>Exportar como novo perfil</button>
+                    </div>
+                </div>
+                <p id="empty-devices" class="empty-devices" hidden>Nenhum dispositivo deste tipo conectado ao PC.</p>
+                <div id="devices"></div>
+                <section class="event-history">
+                    <h2>Eventos recentes</h2>
+                    <p id="empty-history">Pressione e solte um botão para identificar o número dele.</p>
+                    <ol id="control-events"></ol>
+                </section>
+            </div>
+        </section>
+        <section id="x56-panel" class="control-panel" role="tabpanel" aria-labelledby="tab-x56" tabindex="0" hidden>
+            <h2 class="control-panel-title">Manche HOTAS X-56</h2>
+        </section>
+        <section id="throttle-panel" class="control-panel" role="tabpanel" aria-labelledby="tab-throttle" tabindex="0" hidden>
+            <h2 class="control-panel-title">Throttle / Manete de potência</h2>
+        </section>
+        <section id="joystick-panel" class="control-panel" role="tabpanel" aria-labelledby="tab-joystick" tabindex="0" hidden>
+            <h2 class="control-panel-title">Joystick</h2>
+        </section>
+        <section id="other-panel" class="control-panel" role="tabpanel" aria-labelledby="tab-other" tabindex="0" hidden>
+            <h2 class="control-panel-title">Outros dispositivos</h2>
         </section>
     </main>
     <dialog id="profile-export-dialog" aria-labelledby="profile-export-heading">
@@ -64,6 +89,7 @@
         <section class="device">
             <h2></h2>
             <p class="pov"></p>
+            <p class="device-button-status" hidden></p>
             <ol class="button-grid" aria-label="Botões"></ol>
         </section>
     </template>

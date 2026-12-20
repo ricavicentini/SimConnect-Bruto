@@ -4,6 +4,10 @@ const hinge = '#a6b4c5';
 const muted = '#495970';
 const green = '#68dfa3';
 const amber = '#f0b95d';
+const landingLightColor = '#f6dda2';
+const taxiLightColor = '#96d7fb';
+const navRed = '#ff6c72';
+const strobeWhite = '#f2f6ff';
 
 function canvasFor(element, width, height) {
     const canvas = document.createElement('canvas');
@@ -166,30 +170,159 @@ function drawGear(context, mount, position, color) {
     circle(context, x, y, 3, '#182331', color);
 }
 
+const beamFixtures = [
+    { type: 'landing', x: 200, y: 54, endX: 181, endY: 116, spread: 32, color: landingLightColor },
+    { type: 'landing', x: 320, y: 54, endX: 339, endY: 116, spread: 32, color: landingLightColor },
+    { type: 'taxi', x: 260, y: 66, endX: 260, endY: 121, spread: 24, color: taxiLightColor }
+];
+
+// In a front view, the aircraft's right wing is on the viewer's left.
+const navFixtures = [
+    { x: 107, y: 45, color: green },
+    { x: 413, y: 45, color: navRed }
+];
+
+const strobeFixtures = [
+    { x: 95, y: 44, color: strobeWhite },
+    { x: 425, y: 44, color: strobeWhite }
+];
+
+function drawLightBeam(context, { x, y, endX, endY, spread, color }) {
+    const beam = context.createLinearGradient(x, y, endX, endY);
+    beam.addColorStop(0, color + '60');
+    beam.addColorStop(1, color + '08');
+    shape(context, [[x - 3, y], [x + 3, y], [endX + spread, endY],
+        [endX - spread, endY]], color + '45', beam);
+}
+
+function drawLightFixture(context, { x, y, color }, enabled) {
+    circle(context, x, y, 5, '#202937', enabled === true ? color : frame);
+    circle(context, x, y, 2.5, enabled === true ? color : muted);
+}
+
+function drawNavigationLight(context, fixture, enabled) {
+    const { x, y, color } = fixture;
+    if (enabled) circle(context, x, y, 8, color + '20', color + '45');
+    drawLightFixture(context, fixture, enabled);
+}
+
+function drawStrobeLight(context, fixture, flashing) {
+    const { x, y, color } = fixture;
+    if (flashing) {
+        circle(context, x, y, 10, color + '24', color + '58');
+        for (const [dx, dy] of [[0, 1], [1, 0], [0.7, 0.7], [0.7, -0.7]]) {
+            shape(context, [[x - dx * 16, y - dy * 16], [x - dx * 7, y - dy * 7]], color, null, 1.5);
+            shape(context, [[x + dx * 7, y + dy * 7], [x + dx * 16, y + dy * 16]], color, null, 1.5);
+        }
+    }
+    circle(context, x, y, 3, flashing ? color : '#202937', flashing ? color : frame);
+}
+
+function lightState(value) {
+    return value === true ? 'ON' : value === false ? 'OFF' : '—';
+}
+
 class GearIndicator extends HTMLElement {
     #context;
     #positions;
+    #indications;
+    #readouts = {};
+    #strobeFlash = false;
+    #strobeTimer;
 
     connectedCallback() {
-        if (this.#context) return;
+        if (this.#context) {
+            this.#syncStrobe();
+            this.#draw();
+            return;
+        }
         this.setAttribute('role', 'img');
         this.#context = canvasFor(this, 520, 142);
+        const readouts = document.createElement('div');
+        readouts.className = 'gear-light-readouts';
+        readouts.setAttribute('aria-hidden', 'true');
+        for (const [type, label] of [['landing', 'LANDING LIGHTS'], ['taxi', 'TAXI LIGHTS'],
+            ['nav', 'NAV LIGHTS'], ['strobe', 'STROBES'], ['parking', 'PARKING BRAKE']]) {
+            const readout = document.createElement('div');
+            readout.className = 'gear-light-readout';
+            readout.dataset.light = type;
+            const name = document.createElement('span');
+            name.textContent = label;
+            const state = document.createElement('strong');
+            readout.append(name, state);
+            readouts.append(readout);
+            this.#readouts[type] = state;
+        }
+        this.append(readouts);
         this.value = null;
     }
 
+    disconnectedCallback() {
+        clearTimeout(this.#strobeTimer);
+    }
+
     set value(values) {
-        const positions = [0, 1, 2].map(index => Number.isFinite(values?.[index])
-            ? Math.max(0, Math.min(1, values[index])) : null);
-        if (!this.#context || positions.every((position, index) => position === this.#positions?.[index])) return;
+        const gear = values?.gear ?? values;
+        const positions = [0, 1, 2].map(index => Number.isFinite(gear?.[index])
+            ? Math.max(0, Math.min(1, gear[index])) : null);
+        const indications = {
+            landing: typeof values?.landingLights === 'boolean' ? values.landingLights : null,
+            taxi: typeof values?.taxiLights === 'boolean' ? values.taxiLights : null,
+            nav: typeof values?.navLights === 'boolean' ? values.navLights : null,
+            strobe: typeof values?.strobeLights === 'boolean' ? values.strobeLights : null,
+            parking: typeof values?.parkingBrake === 'boolean' ? values.parkingBrake : null
+        };
+        if (!this.#context || (positions.every((position, index) => position === this.#positions?.[index])
+            && Object.entries(indications).every(([type, value]) => value === this.#indications?.[type]))) return;
+        const strobeChanged = indications.strobe !== this.#indications?.strobe;
         this.#positions = positions;
+        this.#indications = indications;
+        if (strobeChanged) this.#syncStrobe();
         const states = positions.map(gearState);
-        this.setAttribute('aria-label', `Trem de pouso, esquerdo ${states[0].name}, dianteiro ${states[1].name}, direito ${states[2].name}`);
+        const describeLight = value => value === null ? 'sem leitura' : value ? 'ligadas' : 'desligadas';
+        const parkingState = indications.parking === null ? 'sem leitura' : indications.parking ? 'acionado' : 'liberado';
+        this.setAttribute('aria-label', `Trem de pouso, esquerdo ${states[0].name}, dianteiro ${states[1].name}, direito ${states[2].name}. Landing lights ${describeLight(indications.landing)}, taxi lights ${describeLight(indications.taxi)}, nav lights ${describeLight(indications.nav)}, strobes ${describeLight(indications.strobe)}. Freio de estacionamento ${parkingState}.`);
+        for (const [type, value] of Object.entries(indications)) {
+            const readout = this.#readouts[type];
+            readout.textContent = lightState(value);
+            readout.parentElement.dataset.state = value === null ? 'unknown' : value ? 'on' : 'off';
+        }
+        this.#draw();
+    }
+
+    #syncStrobe() {
+        clearTimeout(this.#strobeTimer);
+        this.#strobeFlash = this.#indications.strobe === true;
+        if (this.#strobeFlash && this.isConnected && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+            this.#scheduleStrobe();
+    }
+
+    #scheduleStrobe() {
+        this.#strobeTimer = setTimeout(() => {
+            this.#strobeFlash = !this.#strobeFlash;
+            this.#draw();
+            this.#scheduleStrobe();
+        }, this.#strobeFlash ? 120 : 880);
+    }
+
+    #draw() {
+        const positions = this.#positions;
+        const lights = this.#indications;
+        const states = positions.map(gearState);
         this.#context.clearRect(0, 0, 520, 142);
+        for (const fixture of beamFixtures)
+            if (lights[fixture.type] === true) drawLightBeam(this.#context, fixture);
         drawAirframe(this.#context);
         const mounts = [[175, 62, 34], [260, 71, 32], [345, 62, -34]];
         for (let index = 0; index < mounts.length; index++) {
             drawGear(this.#context, mounts[index], positions[index], states[index].color);
         }
+        for (const fixture of beamFixtures)
+            drawLightFixture(this.#context, fixture, lights[fixture.type]);
+        for (const fixture of navFixtures)
+            drawNavigationLight(this.#context, fixture, lights.nav === true);
+        for (const fixture of strobeFixtures)
+            drawStrobeLight(this.#context, fixture, this.#strobeFlash);
     }
 }
 

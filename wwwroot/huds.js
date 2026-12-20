@@ -1,4 +1,4 @@
-import './hud-components.js';
+import './hud-components.js?v=parking-brake';
 import './hud-layout.js';
 import { renderAutopilot } from './hud-autopilot.js';
 
@@ -76,7 +76,14 @@ function renderInstruments(hud) {
     rudderIndicator.value = hud?.rudderTrim;
     aileronIndicator.value = hud?.aileronTrim;
     elevatorIndicator.value = hud?.elevatorTrim;
-    landingGear.value = hud?.gear;
+    landingGear.value = {
+        gear: hud?.gear,
+        landingLights: hud?.landingLights,
+        taxiLights: hud?.taxiLights,
+        navLights: hud?.navLights,
+        strobeLights: hud?.strobeLights,
+        parkingBrake: hud?.parkingBrake
+    };
     const flapDegrees = hud?.flapDegrees;
     const roundedFlaps = Math.round(flapDegrees * 10) / 10;
     const flapDisplay = Number.isFinite(flapDegrees) ? `${degrees.format(roundedFlaps || 0)}°` : '—';

@@ -101,13 +101,16 @@ sealed class Readings
         ("ELEVATOR TRIM PCT EX2", "Percent Over 100"),
         ("GEAR LEFT POSITION", "Percent Over 100"),
         ("GEAR CENTER POSITION", "Percent Over 100"),
-        ("GEAR RIGHT POSITION", "Percent Over 100")
+        ("GEAR RIGHT POSITION", "Percent Over 100"),
+        ("LIGHT ON STATES", "Mask"),
+        ("BRAKE PARKING POSITION", "Bool")
     ];
 
     internal static readonly (string Name, string Unit)[] HudVariables =
         Variables.Where(variable => variable.Name is "RUDDER TRIM PCT" or "AILERON TRIM PCT"
             or "ELEVATOR TRIM PCT EX2" or "TRAILING EDGE FLAPS LEFT ANGLE"
-            or "GEAR LEFT POSITION" or "GEAR CENTER POSITION" or "GEAR RIGHT POSITION").ToArray();
+            or "GEAR LEFT POSITION" or "GEAR CENTER POSITION" or "GEAR RIGHT POSITION"
+            or "LIGHT ON STATES" or "BRAKE PARKING POSITION").ToArray();
 
     private readonly Queue<Sample> samples = new();
     private readonly object gate = new();
@@ -206,12 +209,21 @@ sealed class Readings
                 ElevatorTrim = Value("ELEVATOR TRIM PCT EX2"),
                 FlapDegrees = Value("TRAILING EDGE FLAPS LEFT ANGLE") * (180 / Math.PI),
                 Gear = new[] { Value("GEAR LEFT POSITION"), Value("GEAR CENTER POSITION"), Value("GEAR RIGHT POSITION") },
+                LandingLights = LightState(0x0004),
+                TaxiLights = LightState(0x0008),
+                NavLights = LightState(0x0001),
+                StrobeLights = LightState(0x0010),
+                ParkingBrake = Value("BRAKE PARKING POSITION") is double brake ? brake != 0 : (bool?)null,
                 Autopilot = rudderTrimAvailable && CurrentAircraft is not null
                     ? global::Autopilot.Snapshot(FreshAutopilotSample()) : null
             };
 
             double? Value(string name) =>
                 values is not null && values.TryGetValue(name, out var value) && double.IsFinite(value) ? value : null;
+
+            bool? LightState(uint mask) =>
+                Value("LIGHT ON STATES") is double state && state is >= 0 and <= uint.MaxValue
+                    ? ((uint)state & mask) != 0 : null;
         }
     }
 }

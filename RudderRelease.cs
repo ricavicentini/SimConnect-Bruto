@@ -1,32 +1,26 @@
 sealed class RudderRelease
 {
     private readonly object gate = new();
-    private volatile ReleaseRule current = new(null, 0, false);
+    private volatile ReleaseRule current = new(null, [], false);
 
     public ReleaseRule Current => current;
 
     public void SelectProfile(ControlProfile? profile)
     {
-        uint mask = 0;
-        if (profile is not null)
-        {
-            foreach (var (button, actions) in profile.Buttons)
-            {
-                if (button is >= 1 and <= 32 &&
-                    actions.Any(action => action is "KEY_RUDDER_LEFT" or "KEY_RUDDER_RIGHT"))
-                    mask |= 1u << (button - 1);
-            }
-        }
+        var buttons = profile?.Buttons
+            .Where(entry => entry.Key is >= 1 and <= 128 &&
+                entry.Value.Any(action => action is "KEY_RUDDER_LEFT" or "KEY_RUDDER_RIGHT"))
+            .Select(entry => entry.Key).ToArray() ?? [];
 
         lock (gate)
-            current = new ReleaseRule(profile, mask, current.Enabled && mask != 0);
+            current = new ReleaseRule(profile, buttons, current.Enabled && buttons.Length > 0);
     }
 
     public bool SetEnabled(bool enabled)
     {
         lock (gate)
         {
-            if (enabled && current.Buttons == 0)
+            if (enabled && current.Buttons.Length == 0)
                 return false;
 
             if (current.Enabled != enabled)
@@ -36,20 +30,20 @@ sealed class RudderRelease
     }
 }
 
-sealed record ReleaseRule(ControlProfile? Profile, uint Buttons, bool Enabled)
+sealed record ReleaseRule(ControlProfile? Profile, int[] Buttons, bool Enabled)
 {
     public bool CanRun(AircraftIdentity? aircraft) =>
         Enabled && Profile is not null && aircraft is not null && Profile.MatchesAircraft(aircraft);
 
-    public uint ButtonsFor(string device, int buttonCount) =>
+    public IEnumerable<int> ButtonsFor(string device, int buttonCount) =>
         Profile is not null && Profile.Device.Trim().Equals(device.Trim(), StringComparison.OrdinalIgnoreCase)
-            ? Buttons & (uint)((1ul << buttonCount) - 1)
-            : 0;
+            ? Buttons.Where(button => button <= buttonCount)
+            : [];
 
-    public bool ReleasedLastButton(string device, int buttonCount, uint previous, uint current)
+    public bool ReleasedLastButton(string device, bool[] previous, bool[] current)
     {
-        var mask = ButtonsFor(device, buttonCount);
-        return (previous & mask) != 0 && (current & mask) == 0;
+        var buttons = ButtonsFor(device, Math.Min(previous.Length, current.Length));
+        return buttons.Any(button => previous[button - 1]) && !buttons.Any(button => current[button - 1]);
     }
 }
 
