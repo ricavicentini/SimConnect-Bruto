@@ -1,7 +1,7 @@
 ﻿using SharpGen.Runtime;
 using Vortice.DirectInput;
 
-sealed class FlightControls(RudderRelease rudderRelease, SimConnectReader simConnect) : BackgroundService
+sealed class FlightControls(RudderRelease rudderRelease, SimConnectWriter simConnect) : BackgroundService
 {
     private const int HistorySize = 40;
     private const int MaxButtons = 128;

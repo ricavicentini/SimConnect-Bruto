@@ -6,7 +6,8 @@ public static class Builder
     {
         var builder = WebApplication.CreateBuilder(args);
         builder.Services.AddSingleton<SimConnectReader>();
-        builder.Services.AddHostedService(services => services.GetRequiredService<SimConnectReader>());
+        builder.Services.AddSingleton<SimConnectWriter>();
+        builder.Services.AddHostedService<SimConnectSession>();
         builder.Services.AddSingleton<Readings>();
         builder.Services.AddSingleton<FlightControls>();
         builder.Services.AddSingleton<RudderRelease>();

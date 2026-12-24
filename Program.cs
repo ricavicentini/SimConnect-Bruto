@@ -17,12 +17,12 @@ app.MapPost("/api/control-profile", (SelectControlProfile selection, RudderRelea
     rudderRelease.SelectProfile(profile);
     return Results.Ok(new { selectedProfileId = profile?.Id });
 });
-app.MapGet("/samples", (Readings readings, SimConnectReader simConnect, FlightControls controls) =>
+app.MapGet("/samples", (Readings readings, SimConnectWriter simConnect, FlightControls controls) =>
     readings.Snapshot(simConnect.CenterAvailable, controls.RudderReleaseStatus(readings.CurrentAircraft)));
-app.MapGet("/api/hud", (Readings readings, SimConnectReader simConnect, FlightControls controls) =>
+app.MapGet("/api/hud", (Readings readings, SimConnectWriter simConnect, FlightControls controls) =>
     readings.HudSnapshot(simConnect.CenterAvailable, controls.RudderReleaseStatus(readings.CurrentAircraft)));
 app.MapPost("/api/autopilot/{control}", async (
-    string control, AutopilotCommand command, SimConnectReader simConnect, CancellationToken cancellationToken) =>
+    string control, AutopilotCommand command, SimConnectWriter simConnect, CancellationToken cancellationToken) =>
 {
     if (Autopilot.Resolve(control, command) is not { } action)
         return Results.BadRequest(new { message = "Comando ou valor de piloto automático inválido." });
@@ -41,7 +41,7 @@ app.MapPost("/rudder/auto-center", (SetRudderRelease setting, RudderRelease rudd
     return Results.Ok(controls.RudderReleaseStatus(readings.CurrentAircraft));
 });
 app.MapPost("/{trim}-trim/center", async (
-    string trim, HttpRequest request, SimConnectReader simConnect, CancellationToken cancellationToken) =>
+    string trim, HttpRequest request, SimConnectWriter simConnect, CancellationToken cancellationToken) =>
 {
     CenterEvent? command = trim switch
     {
