@@ -58,7 +58,7 @@ sealed class SimConnectReader(Readings readings)
         }
 
         var aircraftChanged = false;
-        Sample? autopilotSample = null;
+        SimConnectTelemetry? autopilotSample = null;
         while (session.TryReadMessage(out var message, out var length, out var kind))
         {
             if (kind == SimConnectSession.MessageKind.Quit)
@@ -148,7 +148,7 @@ sealed class SimConnectReader(Readings readings)
         }
     }
 
-    private static Sample? ReadSample(IntPtr message, uint length, SimVariable[] variables)
+    private static SimConnectTelemetry? ReadSample(IntPtr message, uint length, SimVariable[] variables)
     {
         int count = variables.Length;
         if (length < DataOffset + count * sizeof(double)
@@ -161,7 +161,7 @@ sealed class SimConnectReader(Readings readings)
         for (int index = 0; index < count; index++)
             namedValues.Add(variables[index].Name, values[index]);
 
-        return new Sample(DateTimeOffset.UtcNow, namedValues);
+        return new SimConnectTelemetry(DateTimeOffset.UtcNow, namedValues);
     }
 
     private static string ReadText(IntPtr message, int offset, int length)

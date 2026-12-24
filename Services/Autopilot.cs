@@ -24,29 +24,27 @@ static class Autopilot
     public static IEnumerable<string> Events =>
         Modes.Values.SelectMany(mode => new[] { mode.On, mode.Off }).Concat(Targets.Values.Select(target => target.Event));
 
-    public static bool IsAvailable(Sample? sample) => Flag(sample, Available) == true;
+    public static bool IsAvailable(SimConnectTelemetry? sample) => Flag(sample, Available) == true;
 
-    public static uint Slot(Sample? sample, string? name) =>
+    public static uint Slot(SimConnectTelemetry? sample, string? name) =>
         name is not null && Value(sample, name) is double slot && slot is >= 1 and <= 3 ? (uint)slot : 0;
 
-    public static object? Snapshot(Sample? sample)
+    public static AutopilotSnapshot? Snapshot(SimConnectTelemetry? sample)
     {
         if (sample is null) return null;
 
         var available = IsAvailable(sample);
-        return new
-        {
-            Available = available,
-            Ap = Mode(Master),
-            Hdg = Mode(Heading),
-            Nav = Mode(Navigation),
-            Apr = Mode(Approach) == true || Mode(ApproachArmed) == true,
-            Alt = Mode(Altitude),
-            Vs = Mode(VerticalSpeed),
-            Heading = available ? Value(sample, HeadingTarget) : null,
-            Altitude = available ? Value(sample, AltitudeTarget) : null,
-            VerticalSpeed = available ? Value(sample, VerticalSpeedTarget) : null
-        };
+        return new AutopilotSnapshot(
+            Available: available,
+            Ap: Mode(Master),
+            Hdg: Mode(Heading),
+            Nav: Mode(Navigation),
+            Apr: Mode(Approach) == true || Mode(ApproachArmed) == true,
+            Alt: Mode(Altitude),
+            Vs: Mode(VerticalSpeed),
+            Heading: available ? Value(sample, HeadingTarget) : null,
+            Altitude: available ? Value(sample, AltitudeTarget) : null,
+            VerticalSpeed: available ? Value(sample, VerticalSpeedTarget) : null);
 
         bool? Mode(string name) => available ? Flag(sample, name) : null;
     }
@@ -63,9 +61,9 @@ static class Autopilot
         return null;
     }
 
-    private static bool? Flag(Sample? sample, string name) =>
+    private static bool? Flag(SimConnectTelemetry? sample, string name) =>
         Value(sample, name) is double value ? value != 0 : null;
 
-    private static double? Value(Sample? sample, string name) =>
+    private static double? Value(SimConnectTelemetry? sample, string name) =>
         sample is not null && sample.Values.TryGetValue(name, out var value) && double.IsFinite(value) ? value : null;
 }

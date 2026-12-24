@@ -20,7 +20,7 @@ app.MapPost("/api/control-profile", (SelectControlProfile selection, RudderRelea
 app.MapGet("/samples", (Readings readings, SimConnectWriter simConnect, FlightControls controls) =>
     readings.Snapshot(simConnect.CenterAvailable, controls.RudderReleaseStatus(readings.CurrentAircraft)));
 app.MapGet("/api/hud", (Readings readings, SimConnectWriter simConnect, FlightControls controls) =>
-    readings.HudSnapshot(simConnect.CenterAvailable, controls.RudderReleaseStatus(readings.CurrentAircraft)));
+    readings.GetHudData(simConnect.CenterAvailable, controls.RudderReleaseStatus(readings.CurrentAircraft)));
 app.MapPost("/api/autopilot/{control}", async (
     string control, AutopilotCommand command, SimConnectWriter simConnect, CancellationToken cancellationToken) =>
 {
